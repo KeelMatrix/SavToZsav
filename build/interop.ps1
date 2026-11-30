@@ -5,7 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $consumerPath = (Resolve-Path -LiteralPath $Consumer).Path
-Push-Location $root
+Push-Location -LiteralPath $root
 try {
     $corpus = Join-Path $root ('artifacts/fixtures-' + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $corpus

@@ -20,6 +20,22 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def package_identity(archive, version, symbols):
+    name = ID + ".nuspec"
+    require(archive.namelist().count(name) == 1, "Expected a single package manifest")
+    root = et.fromstring(archive.read(name))
+    ns, _, local = root.tag.rpartition("}")
+    ns = ns + "}" if ns else ""
+    require(local == "package", "Invalid manifest root")
+    md = root.find(ns + "metadata")
+    require(md is not None and md.findtext(ns + "id") == ID and md.findtext(ns + "version") == version,
+            "Package manifest identity differs")
+    if symbols:
+        types = md.findall(ns + "packageTypes/" + ns + "packageType")
+        require([t.get("name") for t in types] == ["SymbolsPackage"], "Invalid symbol package type")
+    return md, ns
+
+
 def inspect(folder, version, sha):
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "Expected a complete Git revision")
     expected = {f"{ID}.{version}.{ext}" for ext in ("nupkg", "snupkg")}
@@ -34,13 +50,14 @@ def inspect(folder, version, sha):
     props = json.loads(subprocess.check_output(command, cwd=ROOT, text=True))["Properties"]
     require(props["TargetFramework"] == "net8.0" and props["PackageTags"].split(";") == TAGS.split(),
             "Evaluated target or classification differs")
+    lib = f"lib/net8.0/{ID}"
     for ext in ("nupkg", "snupkg"):
         with zipfile.ZipFile(folder / f"{ID}.{version}.{ext}") as z:
             names = z.namelist()
             require(len(names) == len(set(names)) and z.testzip() is None, "Invalid ZIP")
             assets = {n for n in names if n not in {"[Content_Types].xml", "_rels/.rels", ID + ".nuspec"}
                       and not re.fullmatch(r"package/services/metadata/core-properties/[0-9a-f]+\.psmdcp", n)}
-            lib = f"lib/net8.0/{ID}"
+            md, ns = package_identity(z, version, ext == "snupkg")
             if ext == "snupkg":
                 require(assets == {lib + ".pdb"}, "Unexpected symbol assets")
                 pdb = z.read(lib + ".pdb")
@@ -49,9 +66,6 @@ def inspect(folder, version, sha):
                 continue
             require(assets == {lib + ".dll", lib + ".xml", "README.md", "LICENSE", "icon.png"}, "Unexpected package contents")
             require(et.fromstring(z.read(lib + ".xml")).findtext("assembly/name") == ID, "Invalid XML documentation")
-            root = et.fromstring(z.read(ID + ".nuspec"))
-            ns = root.tag.split("}")[0] + "}"
-            md = root.find(ns + "metadata")
             expected_fields = {"id": ("PackageId", ID), "version": ("PackageVersion", version),
                                "authors": ("Authors", "KeelMatrix"), "projectUrl": ("PackageProjectUrl", URL),
                                "license": ("PackageLicenseExpression", "MIT"), "icon": ("PackageIcon", "icon.png"),
@@ -72,7 +86,12 @@ def inspect(folder, version, sha):
             require(icon == (ROOT / "icon.png").read_bytes() and len(icon) <= 200_000 and
                     icon[:8] == b"\x89PNG\r\n\x1a\n" and icon[12:16] == b"IHDR" and
                     struct.unpack_from(">II", icon, 16) == (512, 512), "Package icon")
-        print(ext, hashlib.sha256((folder / f"{ID}.{version}.{ext}").read_bytes()).hexdigest())
+
+    subprocess.run(["pwsh", "-NoProfile", "-File", str(ROOT / "build/check_symbols.ps1"),
+                    str(folder.resolve() / f"{ID}.{version}.nupkg"), str(folder.resolve() / f"{ID}.{version}.snupkg"),
+                    lib], check=True)
+    for name in sorted(expected):
+        print(name, hashlib.sha256((folder / name).read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

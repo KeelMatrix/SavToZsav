@@ -137,6 +137,85 @@ public class StreamTests
             }
     }
 
+    [Theory]
+    [InlineData("linked")]
+    [InlineData("tokenless")]
+    [InlineData("caller")]
+    [InlineData("timeout")]
+    public async Task StreamCancellationsRetainTheirOrigin(string kind)
+    {
+        byte[] file = [.. Prefix(), .. new byte[40]];
+        // Three reads (header, dictionary, payload), then every observable destination
+        // operation including patch seeks, header write and final flush.
+        using var reference = new ObservedOutput();
+        await SavToZsavConverter.ConvertAsync(new MemoryStream(file), reference);
+        foreach (int phase in Enumerable.Range(-3, 3 + reference.Operations))
+        {
+            using var caller = new CancellationTokenSource();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
+            var streamError = new OperationCanceledException(kind switch
+            {
+                "caller" => caller.Token,
+                "tokenless" => CancellationToken.None,
+                _ => linked.Token
+            });
+            void Stop()
+            {
+                if (kind == "timeout") linked.Cancel();
+                else caller.Cancel();
+                throw streamError;
+            }
+            using var input = new InterruptibleInput(file);
+            using var output = new ObservedOutput();
+            long stopRead = phase switch { -3 => 0, -2 => 176, -1 => Prefix().Length, _ => -1 };
+            input.BeforeRead = () => { if (input.Position == stopRead) Stop(); };
+            output.BeforeOperation = () => { if (output.Operations == phase + 1) Stop(); };
+            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                SavToZsavConverter.ConvertAsync(input, output, cancellationToken: caller.Token));
+            if (kind == "timeout") Assert.Same(streamError, error);
+            else Assert.Equal(caller.Token, error.CancellationToken);
+            Assert.True(input.CanRead && output.CanWrite);
+            Assert.Equal(phase is -3 or -2 or 0, output.Length == 0);
+        }
+    }
+
+    [Fact]
+    public async Task CallerCancelsAnAlreadyPendingLinkedRead()
+    {
+        using var caller = new CancellationTokenSource();
+        using var input = new PendingInput();
+        using var output = new MemoryStream();
+        var task = SavToZsavConverter.ConvertAsync(input, output, cancellationToken: caller.Token);
+        await input.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        caller.Cancel();
+        var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(caller.Token, error.CancellationToken);
+        Assert.Equal(0, output.Length);
+        Assert.True(input.CanRead && output.CanWrite);
+    }
+
+    private sealed class InterruptibleInput(byte[] bytes) : MemoryStream(bytes)
+    {
+        public Action? BeforeRead { get; set; }
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            BeforeRead?.Invoke();
+            return base.ReadAsync(buffer, token);
+        }
+    }
+
+    private sealed class PendingInput : MemoryStream
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+            Started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, linked.Token);
+            return 0;
+        }
+    }
+
     [Fact]
     public async Task InputFailuresPropagateInPreflightAndPayload()
     {

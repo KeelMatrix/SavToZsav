@@ -8,6 +8,12 @@ artifacts/
 *.suo
 *.userprefs
 TestResults/
+*.nupkg
+*.snupkg
+coverage/
+*.coverage
+*.coveragexml
+coverage*.xml
 *.log
 *.cache
 .env

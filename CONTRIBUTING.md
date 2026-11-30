@@ -1,9 +1,24 @@
 # Contributing
 
-Use the SDK pinned by global.json and PowerShell 7. From the repository root run `dotnet restore --locked-mode` and `dotnet test -c Release`. Run `pwsh ./build/validate.ps1` for the full source and pack checks. It prints the path to a fresh artifact directory. Run `pwsh ./build/consumer.ps1 -Packages <directory>` on a machine with the .NET 10 and 11 runtimes to exercise the packaged library.
+Use the SDK in `global.json`, PowerShell 7.4 or later, Python 3.13 and Node.js 24. Install the .NET 10 and 11 runtimes. From the repository root, install the independent reader dependencies in an activated Python virtual environment.
 
-The interoperability checks use Python 3.13 and Node. Install `tests/interop/requirements.txt` in an isolated Python environment. Put that interpreter on PATH or pass its path with `-Python` to the consumer script. The script generates synthetic inputs, compares all exposed metadata and rows with two independent readers, and reverses the framing to compare every source byte. Build artifacts and generated surveys stay in ignored output directories.
+```powershell
+python -m pip install -r tests/interop/requirements.txt
+```
 
-For source-only verification, build the solution and run `pwsh ./build/interop.ps1 -Consumer tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll`. For the maximum descriptor count, invoke that consumer with `--full-cap`. It processes a generated opaque payload of 68,652,367,872 bytes using counting streams. Allow several minutes. The resource measurement samples live managed memory and excludes caller storage and native allocations.
+Build, test and inspect the packages, then install those exact files in a fresh consumer. The scripts select the latest installed stable patch of each required runtime. The first command requires an empty output directory.
 
-Public API changes must update the shipping project's PublicAPI.Unshipped.txt, XML documentation and consumer examples. Keep the packable project's README self-contained. Describe expected behavior and include a synthetic regression case for a parser or streaming change. Send security reports privately as described in [SECURITY.md](SECURITY.md).
+```powershell
+$packages = Join-Path $PWD ('artifacts/packages-' + [guid]::NewGuid().ToString('N'))
+pwsh ./build/validate.ps1 -Packages $packages
+if ($LASTEXITCODE -ne 0) { throw 'Package validation failed.' }
+pwsh ./build/consumer.ps1 -Packages $packages
+```
+
+For a source-only check, run `pwsh ./build/validate.ps1 -SourceOnly`, then `pwsh ./build/interop.ps1 -Consumer tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll`. You can select an installed Python environment with `-Python` on either consumer script. The full descriptor-cap check is `dotnet tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll --full-cap`. It exercises 68,652,367,872 generated opaque bytes in counting streams and takes several minutes. Memory samples cover live managed data and exclude caller storage and native allocations.
+
+## Compatibility
+
+Version 0.1.0 preserves every dictionary and case byte except the header signature and compression flag. Inflating the blocks and reversing those two edits must recover the complete source. Zlib output can differ across runtimes. For changes to accepted formats, byte preservation or framing, update the synthetic producer fixtures, independent byte comparison, both reader checks, both READMEs and the changelog together. Exercise empty, single-block, block-boundary and multi-block payloads, labeled variables and opaque extensions. ReadStat and datareader-spss must agree on the source and converted rows and all metadata each exposes. Keep real survey data out of tests.
+
+Declare repository dependency versions in `Directory.Packages.props`. Record public API changes in `PublicAPI.Unshipped.txt`, XML documentation and consumer examples. Promote accepted declarations to `PublicAPI.Shipped.txt` when freezing the release API. Keep the packed README self-contained. Send confidential reports using [the security policy](SECURITY.md).

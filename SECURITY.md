@@ -1,8 +1,12 @@
-# Security
+# Security Policy
 
 ## Reporting a vulnerability
 
-Report privately to keelmatrix@gmail.com or through a [private repository advisory](https://github.com/KeelMatrix/SavToZsav/security/advisories/new). Include the package/runtime version, impact and a minimal synthetic reproduction. Remove real respondent data, labels and filenames. Security fixes prioritize the latest released version on a best-effort basis.
+Keep suspected vulnerabilities out of public issues. Email keelmatrix@gmail.com or open a [private repository advisory](https://github.com/KeelMatrix/SavToZsav/security/advisories/new). Include the package and runtime versions, impact and a minimal synthetic reproduction. Remove real respondent data, labels and filenames. Use ordinary issues for non-sensitive bugs.
+
+## Supported versions
+
+Security fixes prioritize the latest released version on a best-effort basis.
 
 ## Processing survey files
 

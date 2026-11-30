@@ -52,7 +52,7 @@ Set a smaller positive limit in `SavToZsavOptions` to bound work per request. Bl
 
 Header, dictionary and minimum-output checks finish before the first write. After writing starts, cancellation, resource limits or I/O failures can leave a partial file. Close and discard it. Publish the output only after the task succeeds. Retry with fresh streams positioned at zero.
 
-`SavToZsavException.Code` distinguishes `InvalidHeader`, `UnsupportedFormat`, `InvalidDictionary`, `TruncatedInput` and `LimitExceeded`. Its byte offset, optional record type and limit name can identify the failure without recording survey contents. Invalid arguments use standard argument exceptions. Stream errors propagate, and cancellation uses the caller's token.
+`SavToZsavException.Code` distinguishes `InvalidHeader`, `UnsupportedFormat`, `InvalidDictionary`, `TruncatedInput` and `LimitExceeded`. Its byte offset, optional record type and limit name can identify the failure without recording survey contents. Invalid arguments use standard argument exceptions. Caller cancellation carries the supplied token, including when a stream uses a linked timeout. Independent stream errors and timeouts propagate.
 
 ## Compatibility and privacy
 

@@ -23,6 +23,12 @@ def validate(version, tag, changelog):
         raise ValueError("The target entry still contains draft release wording.")
     if not re.search(r"^- \S", bodies[1], re.M):
         raise ValueError("The release entry has no changes.")
+    if version == "0.1.0":
+        body = bodies[1].strip()
+        categories = [line.strip() for line in body.splitlines() if re.match(r"^ {0,3}#{1,6}(?:\s|$)", line)]
+        if (categories != ["### Added"] or body.splitlines()[0] != "### Added"
+                or any(not re.fullmatch(r"\[\d+\.\d+\.\d+\] - \d{4}-\d{2}-\d{2}", h) for h in headings[2:])):
+            raise ValueError("The first public release must contain only an Added section.")
     if re.search(r"(?<![\w.])" + re.escape(version) + r"(?![\w.])", bodies[0]):
         raise ValueError("The tagged version is still listed under Unreleased.")
 

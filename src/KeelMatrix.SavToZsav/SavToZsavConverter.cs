@@ -22,7 +22,7 @@ public static class SavToZsavConverter
     /// <exception cref="ArgumentOutOfRangeException">An option is nonpositive or exceeds its ceiling.</exception>
     /// <exception cref="SavToZsavException">A format, structure or resource check failed.</exception>
     /// <exception cref="IOException">A caller stream reported an I/O failure.</exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled the operation.</exception>
+    /// <exception cref="OperationCanceledException">Caller cancellation carries the supplied token. Independent stream cancellation propagates.</exception>
     public static async Task<SavToZsavResult> ConvertAsync(Stream input, Stream output,
         SavToZsavOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -30,31 +30,40 @@ public static class SavToZsavConverter
         ArgumentNullException.ThrowIfNull(output);
         options ??= new();
         options.Validate();
-        cancellationToken.ThrowIfCancellationRequested();
-        if (ReferenceEquals(input, output)) throw new ArgumentException("Use disjoint source and destination streams.", nameof(output));
-        if (!input.CanRead || (input.CanSeek && input.Position != 0))
-            throw new ArgumentException("Supply a readable stream at the first file byte.", nameof(input));
-        if (!output.CanWrite || !output.CanSeek || output.Length != 0 || output.Position != 0)
-            throw new ArgumentException("Supply an empty, writable, seekable stream at position zero.", nameof(output));
-
-        var frame = new byte[24];
-        long prefixLength;
-        using (var prefix = new DictionaryPrefix(input, options, cancellationToken))
+        try
         {
-            await prefix.ReadAsync().ConfigureAwait(false);
-            prefixLength = prefix.Length;
-            RequireSpace(prefixLength, 48, options.MaxOutputBytes);
-            await prefix.WriteAsync(output).ConfigureAwait(false);
-        }
-        cancellationToken.ThrowIfCancellationRequested();
-        await output.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ReferenceEquals(input, output)) throw new ArgumentException("Use disjoint source and destination streams.", nameof(output));
+            if (!input.CanRead || (input.CanSeek && input.Position != 0))
+                throw new ArgumentException("Supply a readable stream at the first file byte.", nameof(input));
+            if (!output.CanWrite || !output.CanSeek || output.Length != 0 || output.Position != 0)
+                throw new ArgumentException("Supply an empty, writable, seekable stream at position zero.", nameof(output));
 
-        var blocks = new List<Block>();
-        var (inputBytes, trailerOffset) = await WriteBlocksAsync(input, output, options, prefixLength, blocks, cancellationToken)
-            .ConfigureAwait(false);
-        long outputBytes = await FinishAsync(output, frame, blocks, prefixLength, trailerOffset, options.MaxOutputBytes, cancellationToken)
-            .ConfigureAwait(false);
-        return new(inputBytes, outputBytes, blocks.Count);
+            var frame = new byte[24];
+            long prefixLength;
+            using (var prefix = new DictionaryPrefix(input, options, cancellationToken))
+            {
+                await prefix.ReadAsync().ConfigureAwait(false);
+                prefixLength = prefix.Length;
+                RequireSpace(prefixLength, 48, options.MaxOutputBytes);
+                await prefix.WriteAsync(output).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await output.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
+
+            var blocks = new List<Block>();
+            var (inputBytes, trailerOffset) = await WriteBlocksAsync(input, output, options, prefixLength, blocks, cancellationToken)
+                .ConfigureAwait(false);
+            long outputBytes = await FinishAsync(output, frame, blocks, prefixLength, trailerOffset, options.MaxOutputBytes, cancellationToken)
+                .ConfigureAwait(false);
+            return new(inputBytes, outputBytes, blocks.Count);
+        }
+        catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested &&
+            e.CancellationToken != cancellationToken)
+        {
+            // A stream can use a linked timeout token or report cancellation without a token.
+            throw new OperationCanceledException("Conversion was canceled.", e, cancellationToken);
+        }
     }
 
     private static async Task<(long InputBytes, long TrailerOffset)> WriteBlocksAsync(Stream input, Stream output,

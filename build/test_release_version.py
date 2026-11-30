@@ -9,6 +9,16 @@ class VersionTests(unittest.TestCase):
     def test_finalized(self):
         validate("0.1.0", "v0.1.0", self.final)
 
+    def test_later_release_can_describe_changes(self):
+        validate("0.1.1", "v0.1.1", self.final.replace("0.1.0", "0.1.1").replace("Added", "Fixed"))
+
+    def test_first_release_categories(self):
+        for section in ("", "### Fixed", "### Added\n- First.\n### Changed", "- Unsorted.\n### Added",
+                        "### Added\n- First.\n### Added", "### Added\n- First.\n  ### Fixed",
+                        "### Added\n- First.\n## Fixed"):
+            with self.subTest(section=section), self.assertRaises(ValueError):
+                validate("0.1.0", "v0.1.0", self.final.replace("### Added", section))
+
     def test_invalid_release_inputs(self):
         for tag, doc in [
             ("v0.2.0", self.final),
