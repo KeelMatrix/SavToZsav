@@ -58,8 +58,46 @@ class VersionTests(unittest.TestCase):
                 with self.subTest(doc=doc):
                     self.check_command("0.1.0", doc, success)
 
+    def test_first_release_wording_at_pre_tag_entry_point(self):
+        transitions = (
+            "The converter now preserves labels.",
+            "The converter no longer drops labels.",
+            "Previously, output had invalid offsets.",
+            "Formerly, an empty stream was accepted.",
+            "The converter used to lose the final block.",
+            "Fixed incorrect output offsets.",
+            "Fixes the final block length.",
+            "Corrected a count mismatch.",
+            "Unexpected truncation has been resolved.",
+            "Addressed an error when flushing.",
+            "This removes an unintended limit.",
+            "This fixes incorrect output sizes.",
+            "Output changed from incorrect offsets to correct ones.",
+        )
+        for entry in transitions:
+            with self.subTest(entry=entry):
+                self.check_command("0.1.0", self.final + "- " + entry, False)
+
+        for entry in (
+            "- Preserves labels. It no\n  **LONGER** drops them.",
+            "- Preserves labels.\n\n  This  \n  [removes](https://example.org) a limit.",
+            "  - Cor**rect**ed a count mismatch.",
+            "- <div>Fi&#120;ed incorrect offsets.</div>",
+            "- <section>Output</section><section>formerly lost labels.</section>",
+            "- ![Fixed incorrect offsets.](offsets.png)",
+        ):
+            with self.subTest(entry=entry):
+                self.check_command("0.1.0", self.final + entry, False)
+
+        capabilities = self.final + (
+            "- Uses fixed-size blocks to bound memory.\n"
+            "- A buffer is used to hold each block.\n"
+            "- Reads [prefixed fields](https://example.org/previously) in the input.\n"
+        )
+        self.check_command("0.1.0", capabilities.replace("## [Unreleased]", "## [Unreleased]\n\n- Fixed a typo."), True)
+
     def test_later_release_can_describe_changes(self):
-        doc = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n- Correct counts.\n\n## [0.1.0]")
+        doc = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n- Fixed incorrect output offsets.\n\n## [0.1.0]")
         self.check_command("0.1.1", doc, True)
         self.check_command("0.1.1", doc.replace("[0.1.0]", "[0.2.0]"), False)
 

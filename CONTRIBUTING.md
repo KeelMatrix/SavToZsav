@@ -22,7 +22,9 @@ For a source-only check, run `pwsh ./build/validate.ps1 -SourceOnly`, then `pwsh
 
 The manual **Validate source before the package icon** workflow runs the source build, tests, audit and interoperability checks on Linux. Each runtime receives the same SAV inputs in a fresh directory. Both readers check every converted file there. Run `pwsh ./tests/interop/test-runtime-outputs.ps1` to exercise a second runtime that omits one output or all outputs after the first succeeds. For branches containing the icon, use **Validate** to inspect the archives and test the installed package on Windows, Linux and macOS. Release tags always use full validation.
 
-Before tagging, run `python build/release_version.py <version> v<version> CHANGELOG.md` with the evaluated package version. Keep the planned entry under `[Unreleased]` during development. At first-release finalization, place the single dated `[0.1.0]` entry after the separate `[Unreleased]` section, with one third-level `Added` heading and its changes. Use Markdown headings. Later versions can use delta categories and precede earlier releases in descending version order.
+Before tagging, run `python build/release_version.py <version> v<version> CHANGELOG.md` with the evaluated package version. Keep the planned entry under `[Unreleased]` during development. At first-release finalization, place the single dated `[0.1.0]` entry after the separate `[Unreleased]` section, with one third-level `Added` heading. Use Markdown headings.
+
+Describe what the first release provides. For example, write “Preserves value labels.” Wording such as “Now preserves value labels” or “Fixed missing labels” implies a change from an earlier release and fails the check. Review every bullet against the package at the commit to be tagged. Later versions can describe fixes and other material differences from the preceding published version, with dated entries in descending version order.
 
 ## Compatibility
 
