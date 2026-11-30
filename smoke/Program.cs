@@ -9,7 +9,7 @@ if (args is ["--files", var directory])
     {
         using var input = File.OpenRead(file);
         var target = Path.ChangeExtension(file, ".zsav");
-        using var output = new FileStream(target, File.Exists(target) ? FileMode.Create : FileMode.CreateNew);
+        using var output = new FileStream(target, FileMode.CreateNew);
         var result = await SavToZsavConverter.ConvertAsync(input, output);
         if (result.OutputBytes != output.Length || output.Position != output.Length || result.InputBytes != input.Length ||
             !input.CanRead || !output.CanWrite)

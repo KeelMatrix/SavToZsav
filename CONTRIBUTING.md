@@ -1,8 +1,9 @@
 # Contributing
 
-Use the SDK in `global.json`, PowerShell 7.4 or later, Python 3.13 and Node.js 24. Install the .NET 10 and 11 runtimes. From the repository root, install the independent reader dependencies in an activated Python virtual environment.
+Use the SDK in `global.json`, PowerShell 7.4 or later, Python 3.13 and Node.js 24. Install the .NET 10 and 11 runtimes. From the repository root, install the changelog parser and independent reader dependencies in an activated Python virtual environment.
 
 ```powershell
+python -m pip install -r build/requirements.txt
 python -m pip install -r tests/interop/requirements.txt
 ```
 
@@ -16,6 +17,12 @@ pwsh ./build/consumer.ps1 -Packages $packages
 ```
 
 For a source-only check, run `pwsh ./build/validate.ps1 -SourceOnly`, then `pwsh ./build/interop.ps1 -Consumer tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll`. You can select an installed Python environment with `-Python` on either consumer script. The full descriptor-cap check is `dotnet tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll --full-cap`. It exercises 68,652,367,872 generated opaque bytes in counting streams and takes several minutes. Memory samples cover live managed data and exclude caller storage and native allocations.
+
+## CI and release validation
+
+The manual **Validate source before the package icon** workflow runs the source build, tests, audit and interoperability checks on Linux. Each runtime receives the same SAV inputs in a fresh directory. Both readers check every converted file there. Run `pwsh ./tests/interop/test-runtime-outputs.ps1` to exercise a second runtime that omits one output or all outputs after the first succeeds. For branches containing the icon, use **Validate** to inspect the archives and test the installed package on Windows, Linux and macOS. Release tags always use full validation.
+
+Before tagging, run `python build/release_version.py <version> v<version> CHANGELOG.md` with the evaluated package version. Keep the planned entry under `[Unreleased]` during development. At first-release finalization, place the single dated `[0.1.0]` entry after the separate `[Unreleased]` section, with one third-level `Added` heading and its changes. Use Markdown headings. Later versions can use delta categories and precede earlier releases in descending version order.
 
 ## Compatibility
 

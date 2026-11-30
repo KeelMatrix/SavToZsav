@@ -27,6 +27,8 @@ jobs:
       - name: Build, test and inspect packages
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r build/requirements.txt
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             ./build/validate.ps1 -Packages artifacts/packages -ReleaseTag $env:GITHUB_REF_NAME
           } else {

@@ -1,4 +1,8 @@
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from release_version import validate
 
@@ -6,18 +10,58 @@ from release_version import validate
 class VersionTests(unittest.TestCase):
     final = "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n### Added\n\n- Convert survey files.\n"
 
-    def test_finalized(self):
-        validate("0.1.0", "v0.1.0", self.final)
+    def check_command(self, version, doc, success):
+        script = Path(__file__).with_name("release_version.py")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "CHANGELOG.md"
+            path.write_text(doc, encoding="utf-8")
+            result = subprocess.run([sys.executable, script, version, "v" + version, path],
+                                    capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr or doc)
+
+    def test_first_release_outline_at_pre_tag_entry_point(self):
+        release = "## [0.1.0] - 2026-01-01"
+        pending = "## [Unreleased]"
+        valid = [
+            self.final,
+            self.final.replace("# Changelog", "Changelog\n=========")
+                      .replace(pending, "[Unreleased]\n------------")
+                      .replace(release, "[0.1.0] - 2026-01-01\n--------------------")
+                      .replace("### Added", "  ###\tAdded ###"),
+            self.final.replace(pending, pending + "\n\n### Changed\n\n- Future work."),
+            self.final.replace("### Added", "### **Added**"),
+            self.final + "\n```md\nFixed\n-----\n## [9.9.9] - 2000-01-01\n```\n",
+        ]
+        invalid = [
+            self.final + "\n" + extra for extra in (
+                "Fixed\n-----", "Changed\n======", "  #### Fixed ###", "### Added",
+                "## [0.2.0] - 2026-01-02", "[0.0.1] - 2025-01-01\n--------------------",
+                release, pending, "<h3>Fixed</h3>")
+        ] + [
+            self.final.replace(pending, ""), self.final.replace(release, ""),
+            self.final.replace(pending, release).replace(release + "\n\n### Added", pending + "\n\n### Added"),
+            self.final.replace(release, "### [0.1.0] - 2026-01-01"),
+            self.final.replace(pending, "> " + pending), self.final.replace("# Changelog", "### Added"),
+            self.final.replace(pending, "### Added\n\n" + pending),
+            self.final.replace(pending, pending + "\n\n- Planned for 0.1.0."),
+            self.final.replace(pending, pending + "\n\n### [0.2.0] - 2026-01-02"),
+            self.final.replace(pending, pending + "\n\n#### [Unreleased]"),
+            self.final.replace("### Added", "### Fixed"), self.final.replace("### Added", ""),
+            self.final.replace("### Added", "- Misplaced.\n\n### Added"),
+            self.final.replace("### Added", "Added\n-----"), self.final.replace("### Added", "> ### Added"),
+            self.final.replace("- Convert survey files.", "```\n- Example only.\n```"),
+            self.final.replace("- Convert survey files.", "- "),
+            self.final.split(release)[0] + "### Added\n\n- Planned for 0.1.0.",
+        ]
+        for success, docs in [(True, valid), (False, invalid)]:
+            for doc in docs:
+                with self.subTest(doc=doc):
+                    self.check_command("0.1.0", doc, success)
 
     def test_later_release_can_describe_changes(self):
-        validate("0.1.1", "v0.1.1", self.final.replace("0.1.0", "0.1.1").replace("Added", "Fixed"))
-
-    def test_first_release_categories(self):
-        for section in ("", "### Fixed", "### Added\n- First.\n### Changed", "- Unsorted.\n### Added",
-                        "### Added\n- First.\n### Added", "### Added\n- First.\n  ### Fixed",
-                        "### Added\n- First.\n## Fixed"):
-            with self.subTest(section=section), self.assertRaises(ValueError):
-                validate("0.1.0", "v0.1.0", self.final.replace("### Added", section))
+        doc = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n- Correct counts.\n\n## [0.1.0]")
+        self.check_command("0.1.1", doc, True)
+        self.check_command("0.1.1", doc.replace("[0.1.0]", "[0.2.0]"), False)
 
     def test_invalid_release_inputs(self):
         for tag, doc in [

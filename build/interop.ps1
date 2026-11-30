@@ -7,12 +7,14 @@ $root = Split-Path $PSScriptRoot -Parent
 $consumerPath = (Resolve-Path -LiteralPath $Consumer).Path
 Push-Location -LiteralPath $root
 try {
-    $corpus = Join-Path $root ('artifacts/fixtures-' + [guid]::NewGuid().ToString('N'))
-    $null = New-Item -ItemType Directory -Path $corpus
+    $work = Join-Path $root ('artifacts/fixtures-' + [guid]::NewGuid().ToString('N'))
+    $inputs = Join-Path $work 'inputs'
+    $null = New-Item -ItemType Directory -Path $inputs
     npm ci --prefix tests/interop --ignore-scripts --no-fund --no-audit
     dotnet restore tests/interop/CuriosityFixture --locked-mode
-    dotnet run -c Release --project tests/interop/CuriosityFixture --no-restore -- $corpus
-    & $Python tests/interop/readstat.py generate $corpus
+    dotnet run -c Release --project tests/interop/CuriosityFixture --no-restore -- $inputs
+    & $Python tests/interop/readstat.py generate $inputs
+    $sources = @(Get-ChildItem -LiteralPath $inputs -File -Filter '*.sav')
     $runtimes = dotnet --list-runtimes
     foreach ($major in 10,11) {
         $versions = @($runtimes | ForEach-Object {
@@ -20,7 +22,17 @@ try {
         } | Sort-Object -Descending)
         if ($versions.Count -eq 0) { throw "Install the supported .NET $major runtime." }
         $runtime = $versions[0].ToString()
+        $corpus = Join-Path $work "net-$runtime"
+        $null = New-Item -ItemType Directory -Path $corpus
+        foreach ($source in $sources) { Copy-Item -LiteralPath $source.FullName -Destination $corpus }
+        Write-Host "Verifying $($sources.Count) fresh conversions on .NET $runtime"
         dotnet exec --fx-version $runtime $consumerPath --files $corpus
+        foreach ($source in $sources) {
+            $output = $source.BaseName + '.zsav'
+            if (!(Test-Path -LiteralPath (Join-Path $corpus $output) -PathType Leaf)) {
+                throw ".NET $runtime did not produce $output."
+            }
+        }
         & $Python tests/interop/readstat.py verify $corpus
         node tests/interop/readers.mjs $corpus
         dotnet exec --fx-version $runtime $consumerPath

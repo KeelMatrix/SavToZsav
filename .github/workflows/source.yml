@@ -1,0 +1,46 @@
+name: Validate source before the package icon
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  KEELMATRIX_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  source:
+    name: Source build, tests and interoperability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check eligibility for source-only validation
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -ne 'branch' -or (Test-Path -LiteralPath 'icon.png')) {
+            throw 'Use the full Validate workflow for tags and branches containing the package icon.'
+          }
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+      - name: Validate source and run both readers on each runtime
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r build/requirements.txt
+          python -m pip install -r tests/interop/requirements.txt
+          ./build/validate.ps1 -SourceOnly
+          ./build/interop.ps1 -Consumer tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll

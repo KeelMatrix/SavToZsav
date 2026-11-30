@@ -7,6 +7,7 @@ Set-StrictMode -Version Latest
 $repo = Split-Path $PSScriptRoot -Parent
 Push-Location -LiteralPath $repo
 try {
+    if ($SourceOnly -and $ReleaseTag) { throw 'Tag validation requires full package verification.' }
     $project = 'src/KeelMatrix.SavToZsav/KeelMatrix.SavToZsav.csproj'
     $version = (dotnet msbuild $project -nologo -getProperty:PackageVersion).Trim()
     python -m unittest discover -s build -p 'test_*.py'
