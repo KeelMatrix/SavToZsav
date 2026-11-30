@@ -1,0 +1,85 @@
+name: Validate
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  KEELMATRIX_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Build, test and inspect packages
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            ./build/validate.ps1 -Packages artifacts/packages -ReleaseTag $env:GITHUB_REF_NAME
+          } else {
+            ./build/validate.ps1 -Packages artifacts/packages
+          }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: packages
+          path: artifacts/packages/
+          if-no-files-found: error
+
+  consumer:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            arch: X64
+          - os: ubuntu-24.04
+            arch: X64
+          - os: macos-15
+            arch: ARM64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: packages
+          path: artifacts/packages
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+      - name: Install independent readers and verify the packaged library
+        shell: pwsh
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ([Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ine $env:EXPECTED_ARCH) {
+            throw 'Unexpected runner architecture.'
+          }
+          python -m pip install -r tests/interop/requirements.txt
+          ./build/consumer.ps1 -Packages artifacts/packages

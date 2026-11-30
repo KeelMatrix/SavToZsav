@@ -1,0 +1,53 @@
+name: Publish NuGet package
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  KEELMATRIX_TELEMETRY_OPTOUT: '1'
+
+jobs:
+  validate:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: packages
+          path: artifacts/packages
+      - uses: actions/setup-dotnet@v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Verify the exact publication inputs
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = (dotnet msbuild src/KeelMatrix.SavToZsav -getProperty:PackageVersion).Trim()
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Unexpected version.' }
+          python build/inspect_package.py artifacts/packages $version $env:GITHUB_SHA
+      - name: Obtain short-lived NuGet credentials
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: dmitriyzen
+      - name: Publish verified package and symbols
+        shell: pwsh
+        env:
+          PUBLISH_TOKEN: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          dotnet nuget push "artifacts/packages/KeelMatrix.SavToZsav.$version.nupkg" --source https://api.nuget.org/v3/index.json --api-key $env:PUBLISH_TOKEN

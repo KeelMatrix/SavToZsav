@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "packages": {
+    "KeelMatrix.SavToZsav": { "visibility": "public-product", "role": "primary" }
+  }
+}

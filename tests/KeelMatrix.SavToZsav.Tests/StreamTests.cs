@@ -1,0 +1,242 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using static KeelMatrix.SavToZsav.Tests.FileCases;
+
+namespace KeelMatrix.SavToZsav.Tests;
+
+public class StreamTests
+{
+    private const int Block = 0x3ff000;
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(19, 1)]
+    [InlineData(Block - 1, 65536)]
+    [InlineData(Block, 65536)]
+    [InlineData(Block + 1, 17)]
+    [InlineData(2 * Block, 65536)]
+    public async Task RestoresEveryByteAndOffsets(int size, int shortRead)
+    {
+        var raw = new byte[size];
+        new Random(22).NextBytes(raw);
+        byte[] prefix = Prefix();
+        byte[] original = [.. prefix, .. raw];
+        using var input = new ShortInput(original, shortRead);
+        using var output = new ObservedOutput();
+        var result = await SavToZsavConverter.ConvertAsync(input, output);
+        Assert.Equal(original.Length, result.InputBytes);
+        Assert.Equal(output.Length, result.OutputBytes);
+        Assert.Equal(output.Length, output.Position);
+        Assert.Equal(1, output.Flushes);
+        Assert.True(input.CanRead && output.CanWrite);
+        Assert.Equal((size + Block - 1) / Block, result.BlockCount);
+        Assert.InRange(input.LargestRead, 1, 65536);
+        Assert.InRange(output.LargestWrite, 1, 65536);
+
+        byte[] zsav = output.ToArray();
+        int dict = prefix.Length;
+        long Long(int at) => BinaryPrimitives.ReadInt64LittleEndian(zsav.AsSpan(at));
+        int Int(int at) => BinaryPrimitives.ReadInt32LittleEndian(zsav.AsSpan(at));
+        Assert.Equal("$FL3"u8.ToArray(), zsav[..4]);
+        Assert.Equal(2, Int(72));
+        Assert.Equal(dict, Long(dict));
+        int trailer = checked((int)Long(dict + 8));
+        Assert.Equal(zsav.Length - trailer, Long(dict + 16));
+        Assert.Equal(-100, Long(trailer));
+        Assert.Equal(0, Long(trailer + 8));
+        Assert.Equal(Block, Int(trailer + 16));
+        Assert.Equal(result.BlockCount, Int(trailer + 20));
+        using var restored = new MemoryStream();
+        zsav[3] = (byte)'2';
+        BinaryPrimitives.WriteInt32LittleEndian(zsav.AsSpan(72), 1);
+        restored.Write(zsav, 0, dict);
+        int packed = dict + 24;
+        for (int i = 0; i < result.BlockCount; i++)
+        {
+            int at = trailer + 24 * (i + 1);
+            Assert.Equal(restored.Length, Long(at));
+            Assert.Equal(packed, Long(at + 8));
+            int rawSize = Int(at + 16), packedSize = Int(at + 20);
+            long before = restored.Length;
+            using var segment = new MemoryStream(zsav, packed, packedSize);
+            using var zlib = new ZLibStream(segment, CompressionMode.Decompress);
+            zlib.CopyTo(restored);
+            Assert.Equal(Math.Min(Block, original.Length - before), rawSize);
+            Assert.Equal(rawSize, restored.Length - before);
+            packed += packedSize;
+        }
+        Assert.Equal(trailer, packed);
+        Assert.Equal(original, restored.ToArray());
+    }
+
+    [Fact]
+    public async Task EnforcesLimitsAtExactBoundaries()
+    {
+        byte[] prefix = Prefix(), data = [.. prefix, .. new byte[80]];
+        async Task Fail(byte[] file, SavToZsavOptions limits, string name, bool preflight)
+        {
+            using var input = new ShortInput(file, 17);
+            using var output = new ObservedOutput();
+            var error = await Assert.ThrowsAsync<SavToZsavException>(() => SavToZsavConverter.ConvertAsync(input, output, limits));
+            Assert.Equal(SavToZsavError.LimitExceeded, error.Code);
+            Assert.Equal(name, error.LimitName);
+            Assert.Equal(preflight, output.Length == 0);
+            Assert.InRange(output.Length, 0, limits.MaxOutputBytes);
+            Assert.InRange(input.Consumed, 0, limits.MaxInputBytes + 1);
+            Assert.Equal(0, output.Flushes);
+        }
+        using var probe = new MemoryStream();
+        var success = await SavToZsavConverter.ConvertAsync(new MemoryStream(data), probe);
+        var exact = new SavToZsavOptions
+        {
+            MaxDictionaryBytes = prefix.Length,
+            MaxInputBytes = data.Length,
+            MaxOutputBytes = success.OutputBytes,
+            MaxBlocks = 1
+        };
+        using var target = new MemoryStream();
+        await SavToZsavConverter.ConvertAsync(new ShortInput(data, 1), target, exact);
+        await Fail(data, new() { MaxDictionaryBytes = prefix.Length - 1 }, "MaxDictionaryBytes", true);
+        await Fail(data, new() { MaxInputBytes = prefix.Length - 1 }, "MaxInputBytes", true);
+        await Fail(data, new() { MaxInputBytes = prefix.Length }, "MaxInputBytes", false);
+        await Fail(data, new() { MaxInputBytes = data.Length - 1 }, "MaxInputBytes", false);
+        await Fail(data, new() { MaxOutputBytes = prefix.Length + 47 }, "MaxOutputBytes", true);
+        await Fail(data, new() { MaxOutputBytes = success.OutputBytes - 1 }, "MaxOutputBytes", false);
+        byte[] large = [.. prefix, .. new byte[Block + 1]];
+        await Fail(large, new() { MaxBlocks = 1 }, "MaxBlocks", false);
+        new Random(18).NextBytes(large.AsSpan(prefix.Length));
+        await Fail(large, new() { MaxOutputBytes = prefix.Length + 48 }, "MaxOutputBytes", false);
+    }
+
+    [Fact]
+    public async Task FailureAndCancellationAtEveryDestinationOperation()
+    {
+        byte[] file = [.. Prefix(), .. new byte[40]];
+        using var reference = new ObservedOutput();
+        await SavToZsavConverter.ConvertAsync(new MemoryStream(file), reference);
+        foreach (bool cancel in new[] { false, true })
+            for (int stop = 1; stop <= reference.Operations; stop++)
+            {
+                using var source = new CancellationTokenSource();
+                using var input = new MemoryStream(file);
+                using var output = new ObservedOutput();
+                var expected = new IOException("Synthetic I/O failure");
+                output.BeforeOperation = () =>
+                {
+                    if (output.Operations != stop) return;
+                    if (!cancel) throw expected;
+                    source.Cancel();
+                };
+                Task Convert() => SavToZsavConverter.ConvertAsync(input, output, cancellationToken: source.Token);
+                if (cancel)
+                    Assert.Equal(source.Token, (await Assert.ThrowsAnyAsync<OperationCanceledException>(Convert)).CancellationToken);
+                else
+                    Assert.Same(expected, await Assert.ThrowsAsync<IOException>(Convert));
+                Assert.True(input.CanRead && output.CanWrite);
+                if (stop > 1) Assert.True(output.Length > 0);
+            }
+    }
+
+    [Fact]
+    public async Task InputFailuresPropagateInPreflightAndPayload()
+    {
+        byte[] data = [.. Prefix(), .. new byte[12]];
+        foreach (int offset in new[] { 0, 176, Prefix().Length, Prefix().Length + 1 })
+        {
+            using var input = new ShortInput(data, 1) { FailAt = offset };
+            using var output = new ObservedOutput();
+            await Assert.ThrowsAsync<IOException>(() => SavToZsavConverter.ConvertAsync(input, output));
+            Assert.Equal(offset < Prefix().Length, output.Length == 0);
+            Assert.True(input.CanRead && output.CanWrite);
+        }
+    }
+
+    [Fact]
+    public async Task ValidatesOptionsAndCapabilitiesBeforeMutation()
+    {
+        using var input = new MemoryStream(Prefix());
+        using var output = new ObservedOutput();
+        foreach (long sign in new[] { -1L, 0L, 1L })
+        {
+            int IntValue(int max) => sign > 0 ? max + 1 : (int)sign;
+            long LongValue(long max) => sign > 0 ? max + 1 : sign;
+            foreach (var bad in new SavToZsavOptions[] {
+                new() { MaxDictionaryBytes = IntValue(16_777_216) }, new() { MaxBlocks = IntValue(16_384) },
+                new() { MaxInputBytes = LongValue(68_719_476_736) }, new() { MaxOutputBytes = LongValue(75_161_927_680) } })
+                await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => SavToZsavConverter.ConvertAsync(input, output, bad));
+        }
+        await Assert.ThrowsAsync<ArgumentNullException>(() => SavToZsavConverter.ConvertAsync(null!, output));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => SavToZsavConverter.ConvertAsync(input, null!));
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, input));
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(output, input));
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, new MemoryStream([], false)));
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, new NonseekableOutput()));
+        input.Position = 1;
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, output));
+        input.Position = 0;
+        using var positioned = new MemoryStream { Position = 1 };
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, positioned));
+        using var nonempty = new MemoryStream([42]);
+        await Assert.ThrowsAsync<ArgumentException>(() => SavToZsavConverter.ConvertAsync(input, nonempty));
+        Assert.Equal(42, nonempty.ToArray()[0]);
+        foreach (bool failLength in new[] { true, false })
+            await Assert.ThrowsAsync<IOException>(() => SavToZsavConverter.ConvertAsync(input, new BrokenProperties(failLength)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SavToZsavConverter.ConvertAsync(input, output, cancellationToken: new CancellationToken(true)));
+        Assert.Equal(0, input.Position);
+        Assert.Equal(0, output.Length);
+    }
+
+    private sealed class ShortInput(byte[] data, int cap) : MemoryStream
+    {
+        public override bool CanSeek => false;
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public long Consumed { get; private set; }
+        public int LargestRead { get; private set; }
+        public int? FailAt { get; init; }
+        public override ValueTask<int> ReadAsync(Memory<byte> memory, CancellationToken token = default)
+        {
+            if (Consumed == FailAt) throw new IOException();
+            token.ThrowIfCancellationRequested();
+            LargestRead = Math.Max(memory.Length, LargestRead);
+            int count = Math.Min(Math.Min(memory.Length, cap), data.Length - (int)Consumed);
+            data.AsMemory((int)Consumed, count).CopyTo(memory);
+            Consumed += count;
+            return ValueTask.FromResult(count);
+        }
+    }
+
+    private sealed class NonseekableOutput : MemoryStream { public override bool CanSeek => false; }
+    private sealed class BrokenProperties(bool length) : MemoryStream
+    {
+        public override long Length => length ? throw new IOException() : 0;
+        public override long Position { get => throw new IOException(); set => throw new NotSupportedException(); }
+    }
+
+    private sealed class ObservedOutput : MemoryStream
+    {
+        public override bool CanRead => false;
+        public override long Position
+        {
+            get => base.Position;
+            set { Observe(); base.Position = value; }
+        }
+        public Action? BeforeOperation { get; set; }
+        public int Operations { get; private set; }
+        public int Flushes { get; private set; }
+        public int LargestWrite { get; private set; }
+        private void Observe() { Operations++; BeforeOperation?.Invoke(); }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            Observe();
+            LargestWrite = Math.Max(LargestWrite, buffer.Length);
+            return base.WriteAsync(buffer, token);
+        }
+        public override Task FlushAsync(CancellationToken token)
+        {
+            Observe();
+            Flushes++;
+            return base.FlushAsync(token);
+        }
+    }
+}

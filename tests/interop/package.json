@@ -1,0 +1,6 @@
+{
+  "name": "savtozsav-interop",
+  "private": true,
+  "type": "module",
+  "dependencies": { "datareader-spss": "0.2.1" }
+}
