@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Packages, [string]$Python = 'python')
+param([Parameter(Mandatory)][string]$Packages, [string]$Python = 'python',
+      [ValidateSet(10, 11)][int[]]$RuntimeMajor = @(10, 11))
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
@@ -28,7 +29,7 @@ try {
     }
     finally { Pop-Location }
     $env:NUGET_PACKAGES = $oldPackages
-    & "$PSScriptRoot/interop.ps1" -Consumer "$work/bin/Release/net10.0/Consumer.dll" -Python $Python
+    & "$PSScriptRoot/interop.ps1" -Consumer "$work/bin/Release/net10.0/Consumer.dll" -Python $Python -RuntimeMajor $RuntimeMajor
 }
 finally {
     $env:NUGET_PACKAGES = $oldPackages

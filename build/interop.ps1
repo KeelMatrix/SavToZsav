@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Consumer, [string]$Python = 'python')
+param([Parameter(Mandatory)][string]$Consumer, [string]$Python = 'python',
+      [ValidateSet(10, 11)][int[]]$RuntimeMajor = @(10, 11))
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
@@ -16,7 +17,7 @@ try {
     & $Python tests/interop/readstat.py generate $inputs
     $sources = @(Get-ChildItem -LiteralPath $inputs -File -Filter '*.sav')
     $runtimes = dotnet --list-runtimes
-    foreach ($major in 10,11) {
+    foreach ($major in $RuntimeMajor) {
         $versions = @($runtimes | ForEach-Object {
             if ($_ -match "^Microsoft\.NETCore\.App ($major\.0\.\d+) ") { [version]$Matches[1] }
         } | Sort-Object -Descending)

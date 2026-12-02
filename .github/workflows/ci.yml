@@ -45,6 +45,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15]
+        runtime: [10, 11]
         include:
           - os: windows-2025
             arch: X64
@@ -84,4 +86,4 @@ jobs:
             throw 'Unexpected runner architecture.'
           }
           python -m pip install -r tests/interop/requirements.txt
-          ./build/consumer.ps1 -Packages artifacts/packages
+          ./build/consumer.ps1 -Packages artifacts/packages -RuntimeMajor ${{ matrix.runtime }}

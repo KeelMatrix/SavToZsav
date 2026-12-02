@@ -20,6 +20,16 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+def check_contents(names, expected_assets):
+    core = {name for name in names if re.fullmatch(
+        r"package/services/metadata/core-properties/(?:nuget|[0-9a-f]{32})\.psmdcp", name)}
+    require(len(core) == 1, f"Expected one NuGet core properties part, found {sorted(core)}")
+    expected = core | {"[Content_Types].xml", "_rels/.rels", ID + ".nuspec"} | expected_assets
+    actual = set(names)
+    require(actual == expected, f"Archive contents differ: missing {sorted(expected - actual)}, "
+                                f"unexpected {sorted(actual - expected)}")
+
+
 def package_identity(archive, version, symbols):
     name = ID + ".nuspec"
     require(archive.namelist().count(name) == 1, "Expected a single package manifest")
@@ -55,16 +65,14 @@ def inspect(folder, version, sha):
         with zipfile.ZipFile(folder / f"{ID}.{version}.{ext}") as z:
             names = z.namelist()
             require(len(names) == len(set(names)) and z.testzip() is None, "Invalid ZIP")
-            assets = {n for n in names if n not in {"[Content_Types].xml", "_rels/.rels", ID + ".nuspec"}
-                      and not re.fullmatch(r"package/services/metadata/core-properties/[0-9a-f]+\.psmdcp", n)}
             md, ns = package_identity(z, version, ext == "snupkg")
             if ext == "snupkg":
-                require(assets == {lib + ".pdb"}, "Unexpected symbol assets")
+                check_contents(names, {lib + ".pdb"})
                 pdb = z.read(lib + ".pdb")
                 require(pdb.startswith(b"BSJB") and sha.encode() in pdb and
                         re.search(rb'(?i)raw\.githubusercontent\.com/keelmatrix/savtozsav/', pdb), "Missing PDB source mapping")
                 continue
-            require(assets == {lib + ".dll", lib + ".xml", "README.md", "LICENSE", "icon.png"}, "Unexpected package contents")
+            check_contents(names, {lib + ".dll", lib + ".xml", "README.md", "LICENSE", "icon.png"})
             require(et.fromstring(z.read(lib + ".xml")).findtext("assembly/name") == ID, "Invalid XML documentation")
             expected_fields = {"id": ("PackageId", ID), "version": ("PackageVersion", version),
                                "authors": ("Authors", "KeelMatrix"), "projectUrl": ("PackageProjectUrl", URL),

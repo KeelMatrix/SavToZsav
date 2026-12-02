@@ -20,7 +20,9 @@ For a source-only check, run `pwsh ./build/validate.ps1 -SourceOnly`, then `pwsh
 
 ## CI and release validation
 
-The manual **Validate source before the package icon** workflow runs the source build, tests, audit and interoperability checks on Linux. Each runtime receives the same SAV inputs in a fresh directory. Both readers check every converted file there. Run `pwsh ./tests/interop/test-runtime-outputs.ps1` to exercise a second runtime that omits one output or all outputs after the first succeeds. For branches containing the icon, use **Validate** to inspect the archives and test the installed package on Windows, Linux and macOS. Release tags always use full validation.
+The manual **Validate source before the package icon** workflow runs the source build, tests, audit and interoperability checks on Linux. Each runtime receives the same SAV inputs in a fresh directory. Both readers check every converted file there. Run `pwsh ./tests/interop/test-runtime-outputs.ps1` to exercise a second runtime that omits one output or all outputs after the first succeeds.
+
+For branches containing the icon, use **Validate**. It checks both NuGet archives and restores the same package into an empty cache for each combination of Windows x64, Linux x64 or macOS arm64 and .NET 10 or 11. To reproduce one installation locally, pass `-RuntimeMajor 10` or `-RuntimeMajor 11` to `build/consumer.ps1`. The default runs both runtimes against one local installation. Release tags always use full validation.
 
 Before tagging, run `python build/release_version.py <version> v<version> CHANGELOG.md` with the evaluated package version. Keep the planned entry under `[Unreleased]` during development. At first-release finalization, place the single dated `[0.1.0]` entry after the separate `[Unreleased]` section, with one third-level `Added` heading. Use Markdown headings.
 
