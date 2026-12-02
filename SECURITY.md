@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Keep suspected vulnerabilities out of public issues. Email keelmatrix@gmail.com or open a [private repository advisory](https://github.com/KeelMatrix/SavToZsav/security/advisories/new). Include the package and runtime versions, impact and a minimal synthetic reproduction. Remove real respondent data, labels and filenames. Use ordinary issues for non-sensitive bugs.
+Keep suspected vulnerabilities out of public issues. Send your report to <keelmatrix@gmail.com>. Include the package and runtime versions, impact and a minimal synthetic reproduction. Remove real respondent data, labels and filenames. Use ordinary issues for non-sensitive bugs.
 
 ## Supported versions
 
