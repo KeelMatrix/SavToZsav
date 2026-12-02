@@ -1,5 +1,9 @@
 name: Validate
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -21,9 +25,15 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
       - name: Build, test and inspect packages
         shell: pwsh
         run: |
@@ -34,6 +44,15 @@ jobs:
           } else {
             ./build/validate.ps1 -Packages artifacts/packages
           }
+      - name: Check the maximum block count
+        shell: pwsh
+        run: dotnet tests/interop/SourceConsumer/bin/Release/net10.0/SourceConsumer.dll --full-cap
+      - name: Check that missing runtime outputs fail verification
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r tests/interop/requirements.txt
+          ./tests/interop/test-runtime-outputs.ps1
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: packages
