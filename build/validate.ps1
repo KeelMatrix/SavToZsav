@@ -30,7 +30,9 @@ try {
     $null = New-Item -ItemType Directory -Path $Packages -Force
     if (Get-ChildItem -LiteralPath $Packages -Force) { throw 'Provide an empty package output directory.' }
     dotnet pack $project -c Release --no-build --output $Packages
-    python build/inspect_package.py $Packages $version (git rev-parse HEAD)
+    $inspectionOptions = @()
+    if ($ReleaseTag) { $inspectionOptions += '--release' }
+    python build/inspect_package.py $Packages $version (git rev-parse HEAD) @inspectionOptions
     Write-Host "Verified packages in $Packages"
 }
 finally { Pop-Location }

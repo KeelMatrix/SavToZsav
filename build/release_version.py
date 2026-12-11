@@ -1,4 +1,4 @@
-"""Check tag and package versions, changelog structure and first-release wording."""
+"""Check the tag, package version, changelog and repository README before release."""
 import argparse
 import re
 from datetime import date, datetime, timezone
@@ -8,6 +8,8 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 from markdown_it.common.html_blocks import block_names
 from markdown_it.tree import SyntaxTreeNode
+
+from release_readme import check_release_readme
 
 
 STABLE_VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
@@ -127,5 +129,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         validate(args.version, args.tag, args.changelog.read_text(encoding="utf-8"))
+        readme = args.changelog.with_name("README.md").read_text(encoding="utf-8-sig")
+        check_release_readme(readme, "Root README")
+        if args.version == INITIAL_VERSION:
+            blocks = SyntaxTreeNode(MarkdownIt("commonmark").parse(readme)).children
+            if not any(heading(block, "h2", "Install") for block in blocks):
+                raise ValueError("Restore the Install section in the root README.")
     except ValueError as error:
         parser.exit(1, f"{error}\n")

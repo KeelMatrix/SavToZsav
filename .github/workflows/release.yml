@@ -38,7 +38,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $version = (dotnet msbuild src/KeelMatrix.SavToZsav -getProperty:PackageVersion).Trim()
           if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Unexpected version.' }
-          python build/inspect_package.py artifacts/packages $version $env:GITHUB_SHA
+          python build/inspect_package.py artifacts/packages $version $env:GITHUB_SHA --release
       - name: Obtain short-lived NuGet credentials
         id: login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0

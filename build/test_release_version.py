@@ -15,6 +15,7 @@ class VersionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CHANGELOG.md"
             path.write_text(doc, encoding="utf-8")
+            path.with_name("README.md").write_text("# SavToZsav\n\n## Install\n", encoding="utf-8")
             result = subprocess.run([sys.executable, script, version, "v" + version, path],
                                     capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, success, result.stderr or doc)

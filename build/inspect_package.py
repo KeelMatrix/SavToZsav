@@ -9,6 +9,8 @@ import xml.etree.ElementTree as et
 import zipfile
 from pathlib import Path
 
+from release_readme import check_release_readme
+
 ROOT = Path(__file__).resolve().parents[1]
 ID = "KeelMatrix.SavToZsav"
 URL = "https://github.com/KeelMatrix/SavToZsav"
@@ -46,7 +48,14 @@ def package_identity(archive, version, symbols):
     return md, ns
 
 
-def inspect(folder, version, sha):
+def check_package_readme(archive, source_path, release):
+    readme = archive.read("README.md")
+    if release:
+        check_release_readme(readme.decode("utf-8-sig"), "Packaged README")
+    require(readme == source_path.read_bytes(), "Package README differs from its source")
+
+
+def inspect(folder, version, sha, release=False):
     require(re.fullmatch(r"[0-9a-f]{40}", sha), "Expected a complete Git revision")
     expected = {f"{ID}.{version}.{ext}" for ext in ("nupkg", "snupkg")}
     require({p.name for p in folder.iterdir()} == expected, "Unexpected release artifact set")
@@ -88,7 +97,7 @@ def inspect(folder, version, sha):
             groups = md.findall(ns + "dependencies/" + ns + "group")
             require(len(groups) == 1 and groups[0].get("targetFramework") == "net8.0" and not list(groups[0]),
                     "Consumer dependency graph")
-            require(z.read("README.md") == (project / "README.md").read_bytes(), "Package README")
+            check_package_readme(z, project / "README.md", release)
             require(z.read("LICENSE") == (ROOT / "LICENSE").read_bytes(), "License bytes")
             icon = z.read("icon.png")
             require(icon == (ROOT / "icon.png").read_bytes() and len(icon) <= 200_000 and
@@ -107,5 +116,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("version")
     parser.add_argument("commit")
+    parser.add_argument("--release", action="store_true", help="require a finalized README in the publication archive")
     args = parser.parse_args()
-    inspect(args.directory, args.version, args.commit)
+    inspect(args.directory, args.version, args.commit, args.release)
