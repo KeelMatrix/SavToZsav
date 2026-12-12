@@ -28,12 +28,17 @@ internal sealed class DictionaryPrefix(Stream input, SavToZsavOptions limits, Ca
         if (IntAt(72) != 1) throw Unsupported(72);
         if (BinaryPrimitives.ReadDoubleLittleEndian(header.AsSpan(84)) != 100.0) throw Unsupported(84);
 
+        // Top-level types are ordered 2, 3, 6, 7, 999. Each 3 consumes its own 4.
+        int previousGroup = 0;
         while (true)
         {
             record = null;
             recordStart = Length;
-            record = await NextIntAsync().ConfigureAwait(false);
-            switch (record)
+            int group = await NextIntAsync().ConfigureAwait(false);
+            record = group;
+            if (group < previousGroup) throw Invalid();
+            previousGroup = group;
+            switch (group)
             {
                 case 2:
                     await VariableAsync().ConfigureAwait(false);

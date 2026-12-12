@@ -17,6 +17,9 @@ internal static class ApiCheck
         invalid[72] = valid[72];
         BinaryPrimitives.WriteInt32LittleEndian(invalid.AsSpan(176), 42);
         await FormatError(invalid, SavToZsavError.InvalidDictionary, 176, record: 42);
+        // Insert a variable and an empty document before the producer's first variable.
+        byte[] outOfOrder = [.. valid[..176], 2, .. new byte[31], 6, .. new byte[7], .. valid[176..]];
+        await FormatError(outOfOrder, SavToZsavError.InvalidDictionary, 216, record: 2);
         await FormatError(valid[..175], SavToZsavError.TruncatedInput, 175);
         await FormatError(valid, SavToZsavError.LimitExceeded, valid.Length - 1,
             options: new() { MaxInputBytes = valid.Length - 1 }, limit: "MaxInputBytes", partial: true);

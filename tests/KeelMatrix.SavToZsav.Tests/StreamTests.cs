@@ -8,6 +8,98 @@ public class StreamTests
 {
     private const int Block = 0x3ff000;
 
+    private static readonly byte[] Labels = Words(3, 1, 0, 0, 0, 0, 4, 1, 1);
+    private static readonly byte[] Document = [.. Words(6, 1), .. new byte[80]];
+
+    private static byte[] LabeledVariable(int totalLength)
+    {
+        int size = totalLength - 36;
+        return [.. Words(2, 0, 1, 0, 0, 0, 0, 0, size), .. new byte[size]];
+    }
+
+    [Theory]
+    [InlineData(3, 2)]
+    [InlineData(6, 2)]
+    [InlineData(6, 3)]
+    [InlineData(7, 2)]
+    [InlineData(7, 3)]
+    [InlineData(7, 6)]
+    public async Task RejectsBackwardDictionaryTransitions(int previous, int offending)
+    {
+        static byte[] Section(int type) => type switch
+        {
+            2 => Variable,
+            3 => Labels,
+            6 => Document,
+            7 => Machine,
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+        byte[] prior = Section(previous), next = Section(offending);
+        await RejectOrder([.. Header(), .. Variable, .. prior], next, offending, 1);
+        byte[] padded = LabeledVariable(65536 - Header().Length - prior.Length);
+        await RejectOrder([.. Header(), .. padded, .. prior], next, offending, 17);
+        if (previous == 7)
+        {
+            // An opaque extension allows an unaligned type to straddle two pages.
+            for (int split = 1; split <= 3; split++)
+            {
+                int bytes = 65536 - split - Header().Length - Variable.Length - 16;
+                await RejectOrder([.. Header(), .. Variable, .. Words(7, 900, 1, bytes), .. new byte[bytes]],
+                    next, offending, 7);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AssociationsMustImmediatelyFollowExactlyOneLabelRecord()
+    {
+        byte[] prefix = [.. Header(), .. Variable];
+        byte[] association = Words(4, 1, 1);
+        await RejectOrder(prefix, association, 4, 1);
+        await RejectOrder([.. prefix, .. Labels], association, 4, 1);
+        foreach (int type in new[] { 2, 3, 6, 7, 999 })
+            await RejectOrder([.. prefix, .. Words(3, 0)], Words(type), type, 1);
+        byte[] padded = LabeledVariable(65536 - Header().Length - 8);
+        await RejectOrder([.. Header(), .. padded, .. Words(3, 0)], Document, 6, 3);
+    }
+
+    private static async Task RejectOrder(byte[] prefix, byte[] next, int offending, int cap)
+    {
+        using var input = new ShortInput([.. prefix, .. next, .. Utf8, .. End], cap);
+        using var output = new ObservedOutput();
+        var error = await Assert.ThrowsAsync<SavToZsavException>(() => SavToZsavConverter.ConvertAsync(input, output));
+        Assert.Equal(SavToZsavError.InvalidDictionary, error.Code);
+        Assert.Equal(offending, error.RecordType);
+        Assert.Equal(prefix.Length, error.ByteOffset);
+        Assert.Equal(prefix.Length + 4, input.Consumed);
+        Assert.Equal(0, output.Operations);
+        Assert.Equal(0, output.Length);
+        Assert.True(input.CanRead && output.CanWrite);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PreservesOrderedRepeatedAndOptionalGroups(bool labels, bool documents)
+    {
+        byte[] pairs = labels ? [.. Labels, .. Words(3, 0, 4, 1, 2)] : [];
+        byte[] docs = documents ? [.. Document, .. Words(6, 0)] : [];
+        byte[] opaque = [.. Words(7, 900, 1, 8), .. End];
+        byte[] padded = LabeledVariable(65536 - Header().Length - Variable.Length);
+        foreach (byte[] declarations in new byte[][] { [.. Machine, .. opaque, .. Utf8], [.. Utf8, .. opaque, .. Machine] })
+        {
+            byte[] file = [.. Header(), .. Variable, .. padded, .. pairs, .. docs, .. declarations, .. End];
+            using var input = new ShortInput(file, 1);
+            using var output = new ObservedOutput();
+            var result = await SavToZsavConverter.ConvertAsync(input, output, new() { MaxDictionaryBytes = file.Length });
+            Assert.Equal(file.Length + 48, result.OutputBytes);
+            Assert.Equal(file[176..], output.ToArray()[176..file.Length]);
+            Assert.True(input.CanRead && output.CanWrite);
+        }
+    }
+
     [Theory]
     [InlineData(0, 1)]
     [InlineData(19, 1)]

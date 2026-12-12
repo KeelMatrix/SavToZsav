@@ -10,7 +10,7 @@ from release_version import validate
 class VersionTests(unittest.TestCase):
     final = "# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\n### Added\n\n- Convert survey files.\n"
 
-    def check_command(self, version, doc, success):
+    def check_command(self, version, doc, success, diagnostic=None):
         script = Path(__file__).with_name("release_version.py")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "CHANGELOG.md"
@@ -18,7 +18,9 @@ class VersionTests(unittest.TestCase):
             path.with_name("README.md").write_text("# SavToZsav\n\n## Install\n", encoding="utf-8")
             result = subprocess.run([sys.executable, script, version, "v" + version, path],
                                     capture_output=True, text=True)
-        self.assertEqual(result.returncode == 0, success, result.stderr or doc)
+        self.assertEqual(result.returncode, 0 if success else 1, result.stderr or doc)
+        if diagnostic:
+            self.assertIn(diagnostic, result.stderr)
 
     def test_first_release_outline_at_pre_tag_entry_point(self):
         release = "## [0.1.0] - 2026-01-01"
@@ -52,6 +54,9 @@ class VersionTests(unittest.TestCase):
             self.final.replace("### Added", "Added\n-----"), self.final.replace("### Added", "> ### Added"),
             self.final.replace("- Convert survey files.", "```\n- Example only.\n```"),
             self.final.replace("- Convert survey files.", "- "),
+            self.final.replace("- Convert survey files.", "- <em></em>"),
+            self.final.replace("- Convert survey files.", "- [ ](https://example.org)"),
+            self.final.replace("### Added", "### Ad<br>ded"),
             self.final.split(release)[0] + "### Added\n\n- Planned for 0.1.0.",
         ]
         for success, docs in [(True, valid), (False, invalid)]:
@@ -96,6 +101,27 @@ class VersionTests(unittest.TestCase):
             "- Reads [prefixed fields](https://example.org/previously) in the input.\n"
         )
         self.check_command("0.1.0", capabilities.replace("## [Unreleased]", "## [Unreleased]\n\n- Fixed a typo."), True)
+
+    def test_draft_status_in_rendered_target_entry(self):
+        for status in (
+            "not yet\n  published", "not **yet** published", "not <em>yet</em> published",
+            "not&nbsp;yet<br>published", "not [yet](https://example.org) published",
+            "not yet been **released**", "Pl**ann**ed", "Un<em>rel</em>eased", "T&#66;D", "**Pending**",
+        ):
+            with self.subTest(status=status):
+                self.check_command("0.1.0", self.final + "- Conversion is " + status + ".", False, "draft release")
+        self.check_command("0.1.0", self.final + "- ![](https://img.shields.io/badge/Status-Unreleased-yellow)",
+                           False, "unreleased badge")
+
+    def test_only_the_tagged_version_must_be_finalized(self):
+        pending = "## [Unreleased]"
+        future = self.final.replace(pending, pending + "\n\n- **Planned** for 0.1.1.")
+        self.check_command("0.1.0", future + "- Reads [labels](https://example.org/planned).", True)
+        self.check_command("0.1.0", future.replace("0.1.1", "**0.1**.0"), False, "listed under Unreleased")
+        later = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n"
+                                   "- Fixed output offsets.\n\n## [0.1.0]")
+        self.check_command("0.1.1", later + "- A feature was **planned**.", True)
+        self.check_command("0.1.1", later.replace("Fixed output offsets.", "Not yet\n  published."), False)
 
     def test_later_release_can_describe_changes(self):
         doc = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n- Fixed incorrect output offsets.\n\n## [0.1.0]")

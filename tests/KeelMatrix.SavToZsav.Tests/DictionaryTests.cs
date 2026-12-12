@@ -20,7 +20,7 @@ public class DictionaryTests
     [Fact]
     public async Task RejectsEveryTruncatedDictionaryPrefix()
     {
-        byte[] data = [.. Header(), .. Variable, .. Machine, .. Utf8, .. Words(6, 1), .. new byte[80], .. End];
+        byte[] data = [.. Header(), .. Variable, .. Words(3, 0, 4, 1, 1, 6, 1), .. new byte[80], .. Machine, .. Utf8, .. End];
         for (int length = 0; length < data.Length; length++)
             await Reject(data[..length], TruncatedInput);
     }

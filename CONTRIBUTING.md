@@ -1,6 +1,6 @@
 # Contributing
 
-Use the SDK in `global.json`, PowerShell 7.4 or later, Python 3.13 and Node.js 24. Install the .NET 10 and 11 runtimes. From the repository root, install the changelog parser and independent reader dependencies in an activated Python virtual environment.
+Use the SDK in `global.json`, PowerShell 7.4 or later, Python 3.13 and Node.js 24. Install the .NET 10 and 11 runtimes. From the repository root, install the Markdown parser and independent reader dependencies in an activated Python virtual environment.
 
 ```powershell
 python -m pip install -r build/requirements.txt
@@ -29,6 +29,8 @@ Keep the unreleased badge, notice and coming-soon installation heading in the ro
 After first-release review accepts the candidate, finalize both files in one pre-tag commit. Remove the badge and notice, restore `## Install`, and check the install command and affected links. In `CHANGELOG.md`, place the single dated `[0.1.0]` entry after the separate `[Unreleased]` section, with one third-level `Added` heading. Use Markdown headings.
 
 Verify the final commit independently and confirm that CI passes on that commit before obtaining authorization to tag it. Run `pwsh ./build/validate.ps1 -ReleaseTag v0.1.0` to check the tagged-source inputs and the packed README locally. The tag workflow repeats these checks and inspects the downloaded package again before NuGet sign-in. If first publication is postponed or fails and the package remains unpublished, restore all three markers on `main` when the release stops progressing.
+
+The release checks read rendered text in the dated entry, root README and archived README. Line breaks, emphasis and inline HTML preserve the meaning of draft notices. The checks also inspect badge labels and image sources. The archived README must match its project-local source byte for byte in every build.
 
 Describe what the first release provides. For example, write “Preserves value labels.” Wording such as “Now preserves value labels” or “Fixed missing labels” implies a change from an earlier release and fails the check. Review every bullet against the package at the commit to be tagged. Later versions can describe fixes and other material differences from the preceding published version, with dated entries in descending version order.
 

@@ -32,10 +32,14 @@ jobs:
       - uses: actions/setup-dotnet@v6.1.0
         with:
           global-json-file: global.json
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
       - name: Verify the exact publication inputs
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r build/requirements.txt
           $version = (dotnet msbuild src/KeelMatrix.SavToZsav -getProperty:PackageVersion).Trim()
           if ($env:GITHUB_REF_NAME -cne "v$version") { throw 'Unexpected version.' }
           python build/inspect_package.py artifacts/packages $version $env:GITHUB_SHA --release

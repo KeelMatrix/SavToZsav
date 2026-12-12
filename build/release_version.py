@@ -1,15 +1,11 @@
-"""Check the tag, package version, changelog and repository README before release."""
+"""Check the tag and package version, changelog structure and rendered release text in the changelog and root README."""
 import argparse
 import re
 from datetime import date, datetime, timezone
-from html.parser import HTMLParser
 from pathlib import Path
 
-from markdown_it import MarkdownIt
-from markdown_it.common.html_blocks import block_names
-from markdown_it.tree import SyntaxTreeNode
-
-from release_readme import check_release_readme
+from release_markdown import parse_document, rendered_prose
+from release_readme import check_release_markers, check_release_readme
 
 
 STABLE_VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
@@ -19,40 +15,9 @@ INITIAL_VERSION = "0.1.0"
 INITIAL_TRANSITION = re.compile(
     r"\b(?:now|no longer|previously|formerly|(?<!\bis )(?<!\bare )(?<!\bbe )used to|"
     r"fixed(?![-\u2010\u2011]\w)|fixes|corrected|resolved|addressed|this removes|this fixes|changed from)\b", re.I)
-
-
-class ProseText(HTMLParser):
-    """Collect what a reader sees across inline markup, ignoring link destinations."""
-
-    def __init__(self):
-        super().__init__()
-        self.parts = []
-
-    def handle_data(self, data):
-        self.parts.append(data)
-
-    def handle_starttag(self, tag, attrs):
-        if tag == "img":
-            self.parts.append(dict(attrs).get("alt") or "")
-        elif tag == "br" or tag in block_names:
-            self.parts.append(" ")
-
-    def handle_endtag(self, tag):
-        if tag in block_names:
-            self.parts.append(" ")
-
-
-def check_initial_wording(markdown, blocks):
-    for block in blocks:
-        for node in block.walk():
-            if node.type not in ("inline", "html_block"):
-                continue
-            text = ProseText()
-            text.feed(markdown.renderer.render(node.to_tokens(), markdown.options, {}))
-            text.close()
-            match = INITIAL_TRANSITION.search(" ".join("".join(text.parts).split()))
-            if match:
-                raise ValueError(f"Describe the initial capability without transition wording: {match[0]}")
+DRAFT_STATUS = re.compile(
+    r"\b(?:planned|pending|draft|unreleased|unpublished|TBD|coming soon|"
+    r"not (?:yet )?(?:been )?(?:published|released))\b", re.I)
 
 
 def heading_title(block):
@@ -60,7 +25,7 @@ def heading_title(block):
     # Keep the bracketed label in Keep a Changelog reference links.
     if inline.content.startswith("["):
         return inline.content
-    return "".join(node.content for node in inline.walk() if node.type in ("text", "code_inline"))
+    return rendered_prose([block]).text
 
 
 def heading(block, tag, title):
@@ -71,8 +36,7 @@ def validate(version, tag, changelog):
     if not re.fullmatch(STABLE_VERSION, version) or tag != "v" + version:
         raise ValueError("Tag does not match the stable package version.")
 
-    markdown = MarkdownIt("commonmark")
-    document = SyntaxTreeNode(markdown.parse(changelog))
+    document = parse_document(changelog)
     blocks = document.children
     headings = [node for node in document.walk() if node.type == "heading"]
     if (not blocks or not heading(blocks[0], "h1", "Changelog") or len(headings) < 3
@@ -102,22 +66,23 @@ def validate(version, tag, changelog):
 
     start = boundaries[1]
     end = boundaries[2] if len(boundaries) > 2 else len(blocks)
-    lines = changelog.splitlines()
-    pending_text = "\n".join(lines[blocks[boundaries[0]].map[1]:blocks[start].map[0]])
+    pending_text = rendered_prose(blocks[boundaries[0] + 1:start]).text
     if re.search(r"(?<![\w.])" + re.escape(version) + r"(?!\w|\.\d)", pending_text):
         raise ValueError("The tagged version is still listed under Unreleased.")
-    target_text = "\n".join(lines[blocks[start].map[1]:blocks[end].map[0] if end < len(blocks) else None])
-    if re.search(r"\b(?:planned|unreleased|not yet published|TBD)\b", target_text, re.I):
-        raise ValueError("The target entry still contains draft release wording.")
 
     body = blocks[start + 1:end]
+    target = rendered_prose(body)
+    check_release_markers(target, "Target changelog entry")
+    if DRAFT_STATUS.search(target.text):
+        raise ValueError("The target entry still contains draft release wording.")
     if version == INITIAL_VERSION:
         if (len(versions) != 1 or not body or not heading(body[0], "h3", "Added")
                 or any(block.type == "heading" for block in body[1:])):
             raise ValueError("The initial release must be the only version and contain one Added section.")
-        check_initial_wording(markdown, body[1:])
-    if not any(node.type == "inline" and node.content.strip()
-               for block in body if block.type == "bullet_list" for node in block.walk()):
+        match = INITIAL_TRANSITION.search(target.text)
+        if match:
+            raise ValueError(f"Describe the initial capability without transition wording: {match[0]}")
+    if not any(rendered_prose([block]).text for block in body if block.type == "bullet_list"):
         raise ValueError("The release entry has no changes.")
 
 
@@ -130,10 +95,8 @@ if __name__ == "__main__":
     try:
         validate(args.version, args.tag, args.changelog.read_text(encoding="utf-8"))
         readme = args.changelog.with_name("README.md").read_text(encoding="utf-8-sig")
-        check_release_readme(readme, "Root README")
-        if args.version == INITIAL_VERSION:
-            blocks = SyntaxTreeNode(MarkdownIt("commonmark").parse(readme)).children
-            if not any(heading(block, "h2", "Install") for block in blocks):
-                raise ValueError("Restore the Install section in the root README.")
+        blocks = check_release_readme(readme, "Root README")
+        if args.version == INITIAL_VERSION and not any(heading(block, "h2", "Install") for block in blocks):
+            raise ValueError("Restore the Install section in the root README.")
     except ValueError as error:
         parser.exit(1, f"{error}\n")

@@ -17,6 +17,9 @@ public static class SavToZsavConverter
     /// <param name="cancellationToken">Checked between I/O chunks and before patching and flushing.</param>
     /// <returns>Counts after successful flush. The destination is positioned at its end.</returns>
     /// <remarks>Both streams remain open. Give the conversion exclusive use of both streams.
+    /// Before writing, the converter checks that variables precede optional value-label and association pairs,
+    /// optional documents and extensions, in that order. Each association immediately follows its value labels.
+    /// An out-of-order record reports <see cref="SavToZsavError.InvalidDictionary"/> at the record's starting offset.
     /// Discard partial output on failure. Case bytecode validity is the caller's responsibility.</remarks>
     /// <exception cref="ArgumentException">Stream capabilities, initial positions or storage identity are unsuitable.</exception>
     /// <exception cref="ArgumentOutOfRangeException">An option is nonpositive or exceeds its ceiling.</exception>

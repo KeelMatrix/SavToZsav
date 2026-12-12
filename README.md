@@ -41,6 +41,8 @@ await SavToZsavConverter.ConvertAsync(export, destination, cancellationToken: ca
 
 The converter accepts little-endian, IEEE binary64, layout-2 `$FL2` files with bytecode compression and bias 100. The dictionary must explicitly declare UTF-8 through a machine-integer record (character code 65001), an encoding record, or both in agreement. Legacy encodings, uncompressed or encrypted SAV, existing ZSAV and reverse conversion are outside the supported formats.
 
+The dictionary starts with one or more variable records (2). Optional value labels (3) each require an immediate variable association (4). Optional documents (6) follow the label pairs. Extensions (7) come last, before the terminator (999). Records can repeat within a group, and the two encoding declarations can appear in either order. A return to an earlier group fails with `InvalidDictionary` before any output write. `RecordType` and `ByteOffset` identify the offending record.
+
 The converter changes the signature and compression flag, preserves all other dictionary bytes, and wraps opaque case bytes in RFC 1950 blocks. Reversing the two header edits and inflating the blocks recovers the original bytes. Empty datasets are supported. Compressed output varies by runtime and can be larger than the input. Unknown extension contents pass through. A malformed case stream can remain malformed.
 
 ## Streams and limits
