@@ -35,12 +35,19 @@ class ProseText(HTMLParser):
     def __init__(self):
         super().__init__()
         self.parts = []
+        self.paragraphs = []
         self.images = []
         self.in_picture = False
 
     @property
     def text(self):
-        return " ".join("".join(self.parts).split())
+        return " ".join(self.paragraphs)
+
+    def end_paragraph(self):
+        paragraph = " ".join("".join(self.parts).split())
+        if paragraph:
+            self.paragraphs.append(paragraph)
+        self.parts.clear()
 
     def handle_data(self, data):
         self.parts.append(data)
@@ -71,6 +78,7 @@ def rendered_prose(blocks):
         for node in block.walk():
             if node.type in ("inline", "html_block"):
                 text.feed(MARKDOWN.renderer.render(node.to_tokens(), MARKDOWN.options, {}))
-                text.parts.append(" ")
+                text.end_paragraph()
     text.close()
+    text.end_paragraph()
     return text

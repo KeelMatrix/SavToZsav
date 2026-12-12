@@ -30,7 +30,9 @@ After first-release review accepts the candidate, finalize both files in one pre
 
 Verify the final commit independently and confirm that CI passes on that commit before obtaining authorization to tag it. Run `pwsh ./build/validate.ps1 -ReleaseTag v0.1.0` to check the tagged-source inputs and the packed README locally. The tag workflow repeats these checks and inspects the downloaded package again before NuGet sign-in. If first publication is postponed or fails and the package remains unpublished, restore all three markers on `main` when the release stops progressing.
 
-The release checks read rendered text in the dated entry, root README and archived README. Line breaks, emphasis and inline HTML preserve the meaning of draft notices. The checks also inspect badge labels and image sources. The archived README must match its project-local source byte for byte in every build.
+The release checks read the rendered target entry, root README and archived README. Remove draft notices, including statements that publication awaits approval or the package is unavailable on NuGet. Line breaks, emphasis and inline HTML preserve their meaning. Keep plans for the tagged version out of `[Unreleased]`.
+
+The checks inspect image text and sources, including static Shields badges. An `Unreleased` message fails with no label, a blank label or a release label such as `Package` or `Release status`. A query label overrides the path label. Unrelated badges such as build results can stay. The archived README must match its project-local source byte for byte in every build.
 
 Describe what the first release provides. For example, write “Preserves value labels.” Wording such as “Now preserves value labels” or “Fixed missing labels” implies a change from an earlier release and fails the check. Review every bullet against the package at the commit to be tagged. Later versions can describe fixes and other material differences from the preceding published version, with dated entries in descending version order.
 

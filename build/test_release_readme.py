@@ -24,6 +24,29 @@ class ReleaseReadmeTests(unittest.TestCase):
     status = "https://img.shields.io/badge/Status-Unreleased-yellow"
     override = "https://img.shields.io/badge/Build-Unreleased-yellow?label=Status"
     badges = (
+        ("unreleased badge", "![](https://img.shields.io/badge/Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?message=Unreleased&color=yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Status-Unreleased-yellow?label=)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Status-Unreleased-yellow?label=Release%20status)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/%55nreleased%2Dyellow.svg?style=flat)"),
+        ("unreleased badge", "![](https://img.shields.io/:Package_status-Unreleased-orange)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release--state-UNRELEASED-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release%3A_Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Build-Unreleased-yellow?%6Cabel=NuGet+package)"),
+        ("unreleased badge", "![Info][badge]\n\n[badge]: https://img.shields.io/badge/Build-Unreleased-blue?label=%20"),
+        ("unreleased badge", picture(light="ok.svg 1x, https://img.shields.io/static/v1.svg?"
+                                   "color=yellow&amp;%6Dessage=%55nreleased&amp;label=Package%20release+status 2x")),
+        ("unreleased badge", '<img src="https://img.shields.io/badge?label=&amp;message=Unreleased&amp;color=red">'),
+        ("unreleased badge", "![](https://img.shields.io/badge/NuGet.org-Not_yet_published-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?label=Release&message=Awaiting+approval)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Package-Pending-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Package_version-Unreleased-red)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Not_available_on_NuGet_yet-red)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release-Unreleased-yellow?label=NuGet.org)"),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?message=Release+is+awaiting+approval)"),
+        ("unreleased badge", '<img title="Package: Not yet published" src="info.svg">'),
+        ("unreleased badge", "![](https://img.shields.io/badge/Unpublished-blue)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/SavToZsav-Not_yet_available-yellow)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Unreleased-yellow?label=Status)"),
         ("unreleased badge", "![Build](https://img.shields.io/badge/Build-Unreleased-yellow?label=Status)"),
         ("unreleased badge", "[![Info][state]](https://example.org)\n\n"
@@ -48,10 +71,54 @@ class ReleaseReadmeTests(unittest.TestCase):
         (None, '<img src="ok.svg" srcset="a.svg 320w, b.svg 640w">'),
         (None, "[Badge source](https://img.shields.io/badge/Unreleased-yellow?label=Status)"),
         (None, "![Build](https://img.shields.io/badge/Status-Unreleased-yellow?label=Fixtures)"),
+        (None, "![](https://img.shields.io/badge/Fixtures-Unreleased-yellow)"),
+        (None, "![](https://img.shields.io/static/v1?message=Unreleased&label=Test+fixtures)"),
+        (None, "![](https://img.shields.io/badge/Build-pending-yellow)"),
+        (None, "![](https://img.shields.io/badge/Review-Awaiting_approval-yellow)"),
+        (None, "![](https://img.shields.io/badge/Package-released-green?label=Release+status)"),
+        (None, "![](https://img.shields.io/badge/Package-Unreleased_files-yellow)"),
+        (None, "![](https://img.shields.io/badge/Release-green?logo=Unreleased)"),
+        (None, "![Fixtures](https://example.org/Unreleased-yellow)"),
         (None, "![](https://img.shields.io/badge/Build-passing-green?label=Status)"),
         (None, "![](https://img.shields.io/static/v1?label=Build&message=passing&color=green)"),
         (None, "![](https://img.shields.io/badge/Status-Unreleased--files-yellow)"),
         (None, "![](https://example.org/badge/Status-Unreleased-yellow)"),
+    )
+    drafts = (
+        ("draft release", "Conversion is not yet publicly released."),
+        ("draft release", "Publication is awaiting approval."),
+        ("draft release", "The package is not available on NuGet yet."),
+        ("draft release", "Conversion has **not** yet\nbeen publicly [published](https://example.org)."),
+        ("draft release", "The release hasn't yet been approved for publication."),
+        ("draft release", "Package release is <em>awaiting</em> final&nbsp;approval."),
+        ("draft release", "NuGet publication awaits approval."),
+        ("draft release", "Approval for **publication** is pending."),
+        ("draft release", "Release approval is pending."),
+        ("draft release", "Awaiting approval."),
+        ("draft release", "Approval is pending."),
+        ("draft release", "The package awaits publication."),
+        ("draft release", "Conversion is awaiting release."),
+        ("draft release", "Publication is pending final approval."),
+        ("draft release", "The package is pending approval."),
+        ("draft release", "Publication is still waiting for approval."),
+        ("draft release", "Not yet <em>released</em>."),
+        ("draft release", "SavToZsav has yet to be published."),
+        ("draft release", "Conversion is not yet publicly available on [NuGet.org](https://nuget.org)."),
+        ("draft release", "It isn’t available yet on NuGet."),
+        ("draft release", "It is unavailable from NuGet.org."),
+        ("draft release", "This package is **not** yet available."),
+        ("draft release", "Not on NuGet yet."),
+        ("draft release", "The package is still unpublished."),
+        ("draft release", "Release is planned."),
+        ("draft release", "Un**released**"),
+        (None, "Conversion is available on NuGet. Publication was approved."),
+        (None, "The converter is used to read fixed-size blocks."),
+        (None, "The input length is not available on forward-only streams."),
+        (None, "Rejects data awaiting approval. No network access is required."),
+        (None, "Reads data when the file version is not available in metadata."),
+        (None, "Use [NuGet](https://example.org/unreleased) to install the package."),
+        (None, "Release the stream after conversion. Package approval is complete."),
+        (None, "<!-- Publication is awaiting approval. -->\n\n```md\nNot yet published.\n```"),
     )
     markers = (
         ("unreleased badge", "![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)"),
@@ -99,17 +166,17 @@ class ReleaseReadmeTests(unittest.TestCase):
             with self.subTest(error=error, readme=readme):
                 self.check_pre_tag(readme, self.changelog, error)
 
-    def test_pre_tag_badges_in_readme_and_dated_entry(self):
-        for error, image in self.badges:
-            with self.subTest(root=image):
-                self.check_pre_tag(self.finalized + image, self.changelog, error)
-            with self.subTest(dated=image):
-                self.check_pre_tag(self.finalized, self.changelog + image, error)
+    def test_release_status_in_readme_and_dated_entry(self):
+        for error, marker in (*self.badges, *self.drafts):
+            with self.subTest(root=marker):
+                self.check_pre_tag(self.finalized + marker, self.changelog, error)
+            with self.subTest(dated=marker):
+                self.check_pre_tag(self.finalized, self.changelog + marker, error)
 
     def test_package_readme_in_development_and_release_modes(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "README.md"
-            for label, marker in (("", ""), *self.markers, *self.badges):
+            for label, marker in (("", ""), *self.markers, *self.badges, *self.drafts):
                 with self.subTest(marker=marker):
                     readme = (self.finalized + marker).encode()
                     source.write_bytes(readme)

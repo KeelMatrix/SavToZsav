@@ -116,6 +116,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("version")
     parser.add_argument("commit")
-    parser.add_argument("--release", action="store_true", help="reject unreleased markers in the rendered package README")
+    parser.add_argument("--release", action="store_true",
+                        help="reject draft release text and unreleased badges in the packaged README")
     args = parser.parse_args()
     inspect(args.directory, args.version, args.commit, args.release)

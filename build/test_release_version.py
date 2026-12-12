@@ -133,6 +133,9 @@ class VersionTests(unittest.TestCase):
         later = self.final.replace("## [0.1.0]", "## [0.1.1] - 2026-01-02\n\n### Fixed\n\n"
                                    "- Fixed output offsets.\n\n## [0.1.0]")
         self.check_command("0.1.1", later + "- A feature was **planned**.", True)
+        self.check_command("0.1.1", later + "- Publication is awaiting approval.", True)
+        self.check_command("0.1.1", later.replace(pending, pending + "\n\n- Publication of 0.1.2 is pending.\n"
+                           "  ![](https://img.shields.io/badge/Unreleased-yellow)"), True)
         self.check_command("0.1.1", later.replace("Fixed output offsets.", "Not yet\n  published."), False)
 
     def test_later_release_can_describe_changes(self):

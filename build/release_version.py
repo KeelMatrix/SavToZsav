@@ -1,4 +1,5 @@
-"""Check the tag and package version, changelog structure and rendered release text in the changelog and root README."""
+"""Check tag, version and changelog structure. Reject draft release text and unreleased badges
+in the target changelog entry and root README."""
 import argparse
 import re
 from datetime import date, datetime, timezone
@@ -15,9 +16,6 @@ INITIAL_VERSION = "0.1.0"
 INITIAL_TRANSITION = re.compile(
     r"\b(?:now|no longer|previously|formerly|(?<!\bis )(?<!\bare )(?<!\bbe )used to|"
     r"fixed(?![-\u2010\u2011]\w)|fixes|corrected|resolved|addressed|this removes|this fixes|changed from)\b", re.I)
-DRAFT_STATUS = re.compile(
-    r"\b(?:planned|pending|draft|unreleased|unpublished|TBD|coming soon|"
-    r"not (?:yet )?(?:been )?(?:published|released))\b", re.I)
 
 
 def heading_title(block):
@@ -74,9 +72,7 @@ def validate(version, tag, changelog):
 
     body = blocks[start + 1:end]
     target = rendered_prose(body)
-    check_release_markers(target, "Target changelog entry")
-    if DRAFT_STATUS.search(target.text):
-        raise ValueError("The target entry still contains draft release wording.")
+    check_release_markers(target, "Target changelog entry", dated_entry=True)
     if version == INITIAL_VERSION:
         if (len(versions) != 1 or not body or not heading(body[0], "h3", "Added")
                 or any(block.type == "heading" for block in body[1:])):
