@@ -24,6 +24,32 @@ class ReleaseReadmeTests(unittest.TestCase):
     status = "https://img.shields.io/badge/Status-Unreleased-yellow"
     override = "https://img.shields.io/badge/Build-Unreleased-yellow?label=Status"
     badges = (
+        ("unreleased badge", "![](https://img.shields.io/badge/Package_release_status-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Public_release_status-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Build-Unreleased-yellow?label=Package%20publication%20status)"),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?label=Release+v0.1.0&message=Unreleased&color=yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/NuGet_publication_status-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Package_publication-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release_0.1.0-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/KeelMatrix.SavToZsav_0.1.0-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/v0.1.0-Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release-v0.1.0_Unreleased-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Release-Unreleased_0.1.0-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Build%2DPlanned_for_v0.1.0%2Dyellow?label=)"),
+        ("unreleased badge", picture(light="https://img.shields.io/static/v1?%6Cabel=Public+release"
+                                   "&amp;%6Dessage=%76%30%2E1%2E0+Unreleased&amp;color=yellow 2x")),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?message=Publication+of+0.1.0+is+awaiting+approval)"),
+        ("unreleased badge", "![](https://img.shields.io/badge/Build-Publication_of_0.1.0_is_pending-yellow)"),
+        ("unreleased badge", "![Publication of **v0.1.0** is awaiting approval.](info.svg)"),
+        ("unreleased badge", '<img src="info.svg" title="Publication of 0.1.0 is awaiting approval.">'),
+        ("unreleased badge", "![Public release status: Unreleased](info.svg)"),
+        (None, "![Fixtures: Unreleased](https://img.shields.io/badge/Fixtures-Unreleased-yellow)"),
+        (None, '![](https://img.shields.io/badge/Fixtures-Unreleased-yellow "Fixtures: Unreleased")'),
+        (None, '<img src="https://img.shields.io/badge/Release-Unreleased-yellow?label=Fixtures" '
+               'alt="Fixtures: Unreleased" title="Fixtures: Unreleased">'),
+        (None, "![](https://img.shields.io/badge/Release_v0.1.1-Unreleased-yellow)"),
+        (None, "![](https://img.shields.io/badge/Release-Planned_for_v0.1.1-yellow)"),
+        (None, "![](https://img.shields.io/badge/Build-Unreleased-yellow?label=Other.Tool+0.1.0)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Unreleased-yellow)"),
         ("unreleased badge", "![](https://img.shields.io/static/v1?message=Unreleased&color=yellow)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Status-Unreleased-yellow?label=)"),
@@ -87,6 +113,42 @@ class ReleaseReadmeTests(unittest.TestCase):
     drafts = (
         ("draft release", "Conversion is not yet publicly released."),
         ("draft release", "Publication is awaiting approval."),
+        ("draft release", "Publication of **v0.1.0** is awaiting approval."),
+        ("draft release", "Publication of 0.1.0 is awaiting approval."),
+        ("draft release", "Publication of [0.1.0](https://example.org) is\nawaiting <em>NuGet</em> approval."),
+        ("draft release", "Publication is awaiting NuGet approval."),
+        ("draft release", "Publication of 0.1.0 is awaiting NuGet.org approval."),
+        ("draft release", "The next release is planned for 0.1.0."),
+        ("draft release", "Publication of 0.1.0 has not yet been approved."),
+        ("draft release", "Publication of 0.1.0 is pending."),
+        ("draft release", "KeelMatrix.SavToZsav 0.1.0 is unavailable."),
+        ("draft release", "KeelMatrix.SavToZsav **v0.1.0** is still awaiting final approval."),
+        ("draft release", "Version 0.1.0 is not yet available."),
+        ("draft release", "The package is currently not available."),
+        ("draft release", "Release 0.1.0 is planned."),
+        ("draft release", "Planned release: v0.1.0."),
+        ("draft release", "Planned for v0.1.0: conversion of supported SAV files."),
+        ("draft release", "Release v0.1.0 is currently planned for next month."),
+        ("draft release", "Version v0.1.0 is planned for publication."),
+        ("draft release", "Release v0.1.0 is planned for next month."),
+        ("draft release", "![Build](build.svg) Publication is awaiting approval."),
+        ("draft release", "Release status: Unreleased (pending approval)."),
+        ("draft release", "> [!IMPORTANT]\n> Publication of 0.1.0 is pending."),
+        ("draft release", "Publication of v<em>0.1</em>&#46;0 is&nbsp;currently pending."),
+        ("draft release", "The NuGet package is currently unavailable."),
+        ("draft release", "Planned for 0.1.0."),
+        (None, "Publication of **v0.1.1** is awaiting approval."),
+        (None, "Survey data is not published by the converter."),
+        (None, "Other.Tool 0.1.0 is pending."),
+        (None, "Planned for Other.Tool 0.1.0."),
+        (None, "Pending records stay in the input."),
+        (None, "Release 0.1.0: Unreleased files remain private."),
+        (None, "The file version is unavailable."),
+        (None, "Version 0.1.0 is available. Publication of 0.1.0 was approved."),
+        (None, "Planned for v0.1.1."),
+        (None, "Release 0.1.0-rc.1 is unpublished."),
+        (None, "Release 0.1.0.1 is pending."),
+        (None, "[Usage](https://example.org/v0.1.0/Unreleased)"),
         ("draft release", "The package is not available on NuGet yet."),
         ("draft release", "Conversion has **not** yet\nbeen publicly [published](https://example.org)."),
         ("draft release", "The release hasn't yet been approved for publication."),
@@ -196,3 +258,16 @@ class ReleaseReadmeTests(unittest.TestCase):
                         if label:
                             with self.assertRaisesRegex(ValueError, label):
                                 check_package_readme(archive, source, release=True)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "differs"):
+                                check_package_readme(archive, source, release=True)
+
+    def test_packaged_release_uses_the_inspected_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "README.md"
+            source.write_bytes(b"![](https://img.shields.io/badge/v0.1.1-Planned-yellow)")
+            with ZipFile(io.BytesIO(), "w") as archive:
+                archive.writestr("README.md", source.read_bytes())
+                check_package_readme(archive, source, release=True, version="0.1.0")
+                with self.assertRaisesRegex(ValueError, "unreleased badge"):
+                    check_package_readme(archive, source, release=True, version="0.1.1")

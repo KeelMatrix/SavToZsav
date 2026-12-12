@@ -121,12 +121,42 @@ class VersionTests(unittest.TestCase):
                 with self.subTest(version=version, form=form):
                     self.check_command("0.1.0", plan.format(form.format(version)), False, "listed under Unreleased")
         self.check_command("0.1.0", plan.format("v<em>0.1</em>&#46;0"), False, "listed under Unreleased")
+        for entry in ("0.1.0: Convert files.", "v0.1.0 — Convert files.", "Planned for 0.1.0: Convert files."):
+            self.check_command("0.1.0", self.final.replace(pending, pending + "\n\n- " + entry),
+                               False, "listed under Unreleased")
         self.check_command("0.1.0", plan.format(
             "0.1.1, v0.1.1, 10.1.0, v10.1.0, 0.11.0, 0.1.01, v0.1.00, 0.1.0.1, v0.1.0.10, 1.0.1.0, "
             "dev0.1.0, 0.1.0beta or [later](https://example.org/v0.1.0)"), True)
 
+    def test_pending_release_in_badge_fields_and_image_text(self):
+        for image in (
+            "![](https://img.shields.io/static/v1?label=Release&message=Planned+for+{}&color=yellow)",
+            "![](https://img.shields.io/badge/Planned-{}-yellow)",
+            "![](https://img.shields.io/badge/v{}-Planned-yellow)",
+            "![](https://img.shields.io/badge/{}-Unreleased-yellow)",
+            "![](https://img.shields.io/badge/Build-Pending-blue?%6Cabel=Release+v{})",
+            "![Publication of **{}** is pending.](info.svg)",
+            '<img src="info.svg" title="Planned release: v{}">',
+        ):
+            for target, success in (("0.1.0", False), ("0.1.1", True)):
+                with self.subTest(image=image, target=target):
+                    entry = "## [Unreleased]\n\n- " + image.format(target)
+                    self.check_command("0.1.0", self.final.replace("## [Unreleased]", entry), success,
+                                       None if success else "listed under Unreleased")
+
     def test_only_the_tagged_version_must_be_finalized(self):
         pending = "## [Unreleased]"
+        for entry in (
+            "Other.Tool 0.1.0 is planned.", "Planned for Other.Tool 0.1.0.",
+            "Fixtures: Planned for v0.1.0.", "Planned for 0.1.0-rc.1.",
+            "![](https://img.shields.io/badge/Fixtures-Planned_for_0.1.0-blue)",
+            "![](https://img.shields.io/badge/v0.1.0-Unreleased-blue?label=Fixtures)",
+            "![](https://img.shields.io/badge/Release_0.1.0.1-Unreleased-blue)",
+            "![Fixtures: Unreleased](info.svg \"Fixtures: v0.1.0 Unreleased\")",
+            "[Next](https://example.org/v0.1.0)",
+        ):
+            with self.subTest(entry=entry):
+                self.check_command("0.1.0", self.final.replace(pending, pending + "\n\n- " + entry), True)
         future = self.final.replace(pending, pending + "\n\n- **Planned** for 0.1.1.")
         self.check_command("0.1.0", future + "- Reads [labels](https://example.org/planned).", True)
         self.check_command("0.1.0", future.replace("0.1.1", "**0.1**.0"), False, "listed under Unreleased")
@@ -134,6 +164,10 @@ class VersionTests(unittest.TestCase):
                                    "- Fixed output offsets.\n\n## [0.1.0]")
         self.check_command("0.1.1", later + "- A feature was **planned**.", True)
         self.check_command("0.1.1", later + "- Publication is awaiting approval.", True)
+        self.check_command("0.1.1", later.replace(pending, pending +
+                           "\n\n- ![](https://img.shields.io/badge/v0.1.1-Planned-red)"), False)
+        self.check_command("0.1.1", later.replace(pending, pending +
+                           "\n\n- ![](https://img.shields.io/badge/v0.1.2-Planned-red)"), True)
         self.check_command("0.1.1", later.replace(pending, pending + "\n\n- Publication of 0.1.2 is pending.\n"
                            "  ![](https://img.shields.io/badge/Unreleased-yellow)"), True)
         self.check_command("0.1.1", later.replace("Fixed output offsets.", "Not yet\n  published."), False)

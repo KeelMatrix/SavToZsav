@@ -10,29 +10,65 @@ NOTICE = (
     "the nuget package is not available at this time",
     "installation instructions are provided in anticipation of the first public release",
 )
-PRODUCT = r"(?:nuget(?:\.org)?(?: package)?|package|project|(?:keelmatrix\.)?savtozsav)"
-RELEASE = rf"(?:{PRODUCT}(?: release| version)?|release|publication)"
-LABEL = rf"(?:(?:{RELEASE}|version)(?: (?:status|state))?|status|state)"
-RELEASE_LABEL = re.compile(rf"{LABEL}\s*:?", re.I)
 
-# A state can stand alone on a badge. In prose, ambiguous words such as
-# "pending" need release context outside the dated changelog entry.
-DRAFT_WORD = r"(?:planned|pending|draft|unreleased|unpublished|tbd|coming soon)"
-ENTRY_MARKER = re.compile(rf"\b{DRAFT_WORD}\b", re.I)
-NEGATED = r"(?:(?:not|(?:is|has|have|are)n['’]t) (?:yet |currently )?(?:been )?|yet to be )"
-NOT_PUBLISHED = rf"{NEGATED}(?:publicly )?(?:published|released)"
-NOT_AVAILABLE = rf"(?:{NEGATED}(?:made )?(?:publicly )?available|unavailable)"
+INITIAL_VERSION = "0.1.0"
+# Read a whole version, including any extra components or suffix, before comparing.
+VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,}(?:[-+]\w+(?:[.-]\w+)*)?)(?!\w|\.\d)", re.I)
+SUBJECTS = {
+    "nuget", "nuget.org", "package", "project", "savtozsav", "keelmatrix.savtozsav",
+    "conversion", "release", "publication", "version", "tag", "approval", "state", "status",
+}
+QUALIFIERS = {
+    "a", "the", "this", "it", "for", "of", "on", "to", "first", "initial", "next", "public",
+    "final", "is", "has", "been", "still", "currently", "yet", "publicly", "important",
+}
+NEGATED = r"(?:(?:not|(?:is|has|have|are)n['’]t) (?:yet |currently |been |publicly |made )*|yet to be )"
 NUGET = r"(?:on|from|via|through) nuget(?:\.org)?"
-NOT_ON_NUGET = rf"(?:(?:{NOT_AVAILABLE}|{NEGATED}listed)(?: yet)? |{NEGATED}){NUGET}"
-WAITING = r"(?:awaiting|awaits|pending|waiting for) (?:release|publication|(?:final |release |publication )?approval)"
-PENDING = r"approval (?:is )?(?:still )?pending"
-STATE = rf"(?:{DRAFT_WORD}|{NOT_PUBLISHED}|{NOT_AVAILABLE}|{NOT_ON_NUGET}|{WAITING}|{PENDING}|{NEGATED}approved)"
-STATUS = re.compile(rf"\b{LABEL}\s*:\s*{STATE}\b", re.I)
-RELEASE_STATEMENT = re.compile(
-    rf"\b(?:(?:{RELEASE}|conversion) (?:is |has )?(?:still )?{STATE}|"
-    rf"approval for {RELEASE} (?:is )?(?:still )?pending|{WAITING} for {RELEASE})\b", re.I)
-DRAFT_PROSE = re.compile(rf"\b(?:unreleased|unpublished|{NOT_PUBLISHED}|{NOT_ON_NUGET})\b", re.I)
-STANDALONE = re.compile(rf"(?:^|[.!?] )(?:{WAITING}|{PENDING})(?=[.!?]|$)", re.I)
+WAITING = (r"(?:awaiting|awaits|pending|waiting for) (?:nuget(?:\.org)? |final |public |release |publication )*"
+           r"(?:approval|release|publication)")
+STATE = re.compile(
+    rf"\b(?:{WAITING}|tbd|coming soon|(?P<adjective>planned|pending|draft|unreleased|unpublished)|"
+    rf"{NEGATED}(?:published|released|approved|{NUGET})|"
+    rf"(?P<availability>unavailable|{NEGATED}(?:available|listed)))\b")
+SENTENCE = re.compile(r"(?<=[.!?;])\s+|,\s+|\s+(?:but|and)\s+")
+DETAILS = re.compile(r"(?<=\d)(?::|\s+[-–—])\s+")
+
+
+def scope_words(text):
+    """Strip only release qualifiers. An unknown subject keeps its own status."""
+    return set(re.split(r"[\s:()\[\]_-]+", VERSION.sub("", text).strip(" .!:()[]"))) - QUALIFIERS - {""}
+
+
+def draft_statement(text, version, section, *, badge=False):
+    """Interpret a rendered statement or a badge's visible fields as one unit."""
+    versions = VERSION.findall(text)
+    if versions and version not in versions:
+        return False
+    state = STATE.search(text)
+    if not state and section != "unreleased":
+        return False
+    # A plan or version listing can introduce details after the version.
+    before = text[:state.start()] if state else DETAILS.split(text, maxsplit=1)[0]
+    subject = scope_words(before)
+    if not subject <= SUBJECTS:
+        # An unrelated label scopes a bare state, but cannot hide a message
+        # that names the release itself.
+        subject = scope_words(before.partition(":")[2])
+        if not subject or not subject <= SUBJECTS:
+            return False
+    if state and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
+        # The subject can follow the state ("Planned release: v1.2.3").
+        # Keep other nouns such as "unreleased files" and "pending records".
+        tail = DETAILS.split(text[state.end():], maxsplit=1)[0].partition("(")[0]
+        if not scope_words(tail) <= SUBJECTS:
+            return False
+    if section == "unreleased":
+        # The section already supplies the draft state, even for a bare listing.
+        return version in versions
+    # Unqualified availability in a README can describe an input or a stream.
+    return bool(subject or versions or badge or section == "dated"
+                or not state["availability"] or re.search(NUGET, text))
+
 
 # Static paths encode [label-]message-color. Doubled dashes stay inside a field.
 FIELD = r"(?:[^-]|--)*"
@@ -44,22 +80,11 @@ def shield_field(value):
     return re.sub(r"--|__|_", lambda m: escapes[m[0]], value or "")
 
 
-def draft_badge(label, message):
-    """Interpret the visible fields after applying any label override."""
-    label = " ".join(label.split())
-    message = " ".join(message.split())
-    if any(STATUS.fullmatch(field) or RELEASE_STATEMENT.fullmatch(field) for field in (label, message)):
-        return True
-    scope = re.sub(r"[-_ ]+", " ", label)
-    if scope and not RELEASE_LABEL.fullmatch(scope):
-        return False
-    return bool(re.fullmatch(rf"{STATE}(?: yet)?[.!]?", message, re.I))
-
-
-def unreleased_shield(url):
+def shield_text(url):
+    """Return the effective label and message as displayed by a static badge."""
     src = urlsplit(url)
     if src.hostname != "img.shields.io":
-        return False
+        return ""
 
     query = parse_qs(src.query, keep_blank_values=True)
     path = unquote(src.path)
@@ -73,41 +98,50 @@ def unreleased_shield(url):
         else:
             badge = SHIELD_PATH.fullmatch(src.path)
             if not badge:
-                return False
+                return ""
             fields = (unquote(value or "") for value in badge.groups())
         label, message = map(shield_field, fields)
     # A query label replaces the path label, including when explicitly empty.
-    return draft_badge(query.get("label", [label])[0], message)
+    label = query.get("label", [label])[0]
+    return f"{label}: {message}" if label else message
 
 
-def draft_text(text):
-    return DRAFT_PROSE.search(text) or RELEASE_STATEMENT.search(text)
+def image_text(image):
+    yield image.get("alt") or ""
+    yield image.get("title") or ""
+    yield shield_text(image.get("src") or "")
+    for url in srcset_urls(image.get("srcset") or ""):
+        yield shield_text(url)
 
 
-def unreleased_badge(image):
-    # A linked or reference-style badge can have an unrelated or empty label.
-    for key in ("alt", "title"):
-        text = " ".join((image.get(key) or "").split())
-        if STATUS.search(text) or draft_text(text) or STANDALONE.search(text):
-            return True
-    return (unreleased_shield(image.get("src") or "") or
-            any(map(unreleased_shield, srcset_urls(image.get("srcset") or ""))))
+def statements(prose):
+    for image in prose.images:
+        for value in image_text(image):
+            yield " ".join(value.split()), True
+    for paragraph in prose.paragraphs:
+        yield paragraph, False
 
 
-def check_release_markers(prose, source, *, dated_entry=False):
-    text = prose.text.casefold()
-    if any(phrase in text for phrase in NOTICE):
-        raise ValueError(f"{source} still contains the unreleased notice.")
-    if STATUS.search(text) or any(map(unreleased_badge, prose.images)):
-        raise ValueError(f"{source} still contains the unreleased badge.")
-    if re.search(r"\binstallation\s*\(\s*coming soon\s*\)", text):
-        raise ValueError(f"{source} still contains the coming-soon heading.")
-    if (draft_text(text) or any(map(STANDALONE.search, prose.paragraphs))
-            or (dated_entry and ENTRY_MARKER.search(text))):
-        raise ValueError(f"{source} still contains draft release wording.")
+def check_release_markers(prose, source, version, section="readme"):
+    if section != "unreleased":
+        text = prose.text.casefold()
+        if any(phrase in text for phrase in NOTICE):
+            raise ValueError(f"{source} still contains the unreleased notice.")
+        if re.search(r"\binstallation\s*\(\s*coming soon\s*\)", text):
+            raise ValueError(f"{source} still contains the coming-soon heading.")
+
+    for value, badge in statements(prose):
+        for line in SENTENCE.split(value.casefold()):
+            if not draft_statement(line, version, section, badge=badge):
+                continue
+            if section == "unreleased":
+                raise ValueError("The tagged version is still listed under Unreleased.")
+            if badge or line.startswith("status:"):
+                raise ValueError(f"{source} still contains the unreleased badge.")
+            raise ValueError(f"{source} still contains draft release wording.")
 
 
-def check_release_readme(markdown, source):
+def check_release_readme(markdown, source, version):
     blocks = parse_document(markdown).children
-    check_release_markers(rendered_prose(blocks), source)
+    check_release_markers(rendered_prose(blocks), source, version)
     return blocks

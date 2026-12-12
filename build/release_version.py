@@ -1,17 +1,16 @@
-"""Check tag, version and changelog structure. Reject draft release text and unreleased badges
-in the target changelog entry and root README."""
+"""Check the tag, version and changelog structure. Reject plans for the tagged version under
+Unreleased and draft release notices in the dated entry or root README, including badges."""
 import argparse
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from release_markdown import parse_document, rendered_prose
-from release_readme import check_release_markers, check_release_readme
+from release_readme import INITIAL_VERSION, check_release_markers, check_release_readme
 
 
 STABLE_VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 DATED_RELEASE = re.compile(rf"\[({STABLE_VERSION})\] - ([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})")
-INITIAL_VERSION = "0.1.0"
 # Keep technical compounds ("fixed-size") and present-tense uses ("is used to read").
 INITIAL_TRANSITION = re.compile(
     r"\b(?:now|no longer|previously|formerly|(?<!\bis )(?<!\bare )(?<!\bbe )used to|"
@@ -64,15 +63,12 @@ def validate(version, tag, changelog):
 
     start = boundaries[1]
     end = boundaries[2] if len(boundaries) > 2 else len(blocks)
-    pending_text = rendered_prose(blocks[boundaries[0] + 1:start]).text
-    # A sentence-ending period is allowed, another numeric component is not.
-    target_id = rf"(?<![\w.])(?:{re.escape(version)}|{re.escape(tag)})(?!\w|\.\d)"
-    if re.search(target_id, pending_text, re.I):
-        raise ValueError("The tagged version is still listed under Unreleased.")
+    pending = rendered_prose(blocks[boundaries[0] + 1:start])
+    check_release_markers(pending, "Unreleased", version, "unreleased")
 
     body = blocks[start + 1:end]
     target = rendered_prose(body)
-    check_release_markers(target, "Target changelog entry", dated_entry=True)
+    check_release_markers(target, "Target changelog entry", version, "dated")
     if version == INITIAL_VERSION:
         if (len(versions) != 1 or not body or not heading(body[0], "h3", "Added")
                 or any(block.type == "heading" for block in body[1:])):
@@ -93,7 +89,7 @@ if __name__ == "__main__":
     try:
         validate(args.version, args.tag, args.changelog.read_text(encoding="utf-8"))
         readme = args.changelog.with_name("README.md").read_text(encoding="utf-8-sig")
-        blocks = check_release_readme(readme, "Root README")
+        blocks = check_release_readme(readme, "Root README", args.version)
         if args.version == INITIAL_VERSION and not any(heading(block, "h2", "Install") for block in blocks):
             raise ValueError("Restore the Install section in the root README.")
     except ValueError as error:

@@ -36,17 +36,19 @@ class ProseText(HTMLParser):
         super().__init__()
         self.parts = []
         self.paragraphs = []
+        self.with_alt = []
         self.images = []
         self.in_picture = False
 
     @property
     def text(self):
-        return " ".join(self.paragraphs)
+        return " ".join(self.with_alt)
 
     def end_paragraph(self):
         paragraph = " ".join("".join(self.parts).split())
         if paragraph:
             self.paragraphs.append(paragraph)
+            self.with_alt.append(paragraph)
         self.parts.clear()
 
     def handle_data(self, data):
@@ -60,7 +62,11 @@ class ProseText(HTMLParser):
         if tag == "img":
             image = dict(attrs)
             self.images.append(image)
-            self.parts.extend((" ", image.get("alt") or "", " "))
+            # Check image scope separately from neighboring prose. Keep its
+            # alternative text in the full reading order for headings and history.
+            self.end_paragraph()
+            if alt := image.get("alt"):
+                self.with_alt.append(" ".join(alt.split()))
         elif tag == "br" or tag in block_names:
             self.parts.append(" ")
 
