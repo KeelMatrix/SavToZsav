@@ -1,5 +1,6 @@
-"""Check the tag, version and changelog structure. Reject plans for the tagged version under
-Unreleased and draft release notices in the dated entry or root README, including badges."""
+"""Check the tag, version and changelog structure. Reject listings for the tagged version under
+Unreleased and draft notices for this release in the dated entry or root README, including
+badges, outstanding approvals and TBD release dates."""
 import argparse
 import re
 from datetime import date, datetime, timezone

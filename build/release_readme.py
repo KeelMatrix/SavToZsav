@@ -16,27 +16,60 @@ INITIAL_VERSION = "0.1.0"
 VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,}(?:[-+]\w+(?:[.-]\w+)*)?)(?!\w|\.\d)", re.I)
 SUBJECTS = {
     "nuget", "nuget.org", "package", "project", "savtozsav", "keelmatrix.savtozsav",
-    "conversion", "release", "publication", "version", "tag", "approval", "state", "status",
+    "conversion", "release", "publication", "version", "tag", "approval", "state", "status", "date",
 }
 QUALIFIERS = {
     "a", "the", "this", "it", "for", "of", "on", "to", "first", "initial", "next", "public",
-    "final", "is", "has", "been", "still", "currently", "yet", "publicly", "important",
+    "final", "is", "has", "been", "still", "currently", "yet", "publicly", "important", "before", "publish",
 }
 NEGATED = r"(?:(?:not|(?:is|has|have|are)n['’]t) (?:yet |currently |been |publicly |made )*|yet to be )"
 NUGET = r"(?:on|from|via|through) nuget(?:\.org)?"
-WAITING = (r"(?:awaiting|awaits|pending|waiting for) (?:nuget(?:\.org)? |final |public |release |publication )*"
-           r"(?:approval|release|publication)")
+APPROVAL_QUALIFIERS = r"(?:nuget(?:\.org)? |final |public |release |publication )*"
+WAITING = rf"(?:awaiting|awaits|pending|waiting for) {APPROVAL_QUALIFIERS}(?:approval|release|publication)"
+REQUIRES = rf"(?:requires?|needs?) {APPROVAL_QUALIFIERS}approval"
 STATE = re.compile(
-    rf"\b(?:{WAITING}|tbd|coming soon|(?P<adjective>planned|pending|draft|unreleased|unpublished)|"
+    rf"\b(?:{WAITING}|{REQUIRES}|(?P<passive>approval (?:(?:is|still|currently) )*(?:required|needed))|"
+    rf"(?P<required>required|needed)|tbd|coming soon|"
+    rf"(?P<adjective>planned|pending|draft|unreleased|unpublished)|"
     rf"{NEGATED}(?:published|released|approved|{NUGET})|"
     rf"(?P<availability>unavailable|{NEGATED}(?:available|listed)))\b")
-SENTENCE = re.compile(r"(?<=[.!?;])\s+|,\s+|\s+(?:but|and)\s+")
-DETAILS = re.compile(r"(?<=\d)(?::|\s+[-–—])\s+")
+SENTENCE = re.compile(r"(?<=[.!?;])\s+|\s+(?:but|and)\s+")
+# A hyphen inside a version belongs to its suffix. Other dashes separate fields.
+SEPARATOR = re.compile(r"([:,()\u2010-\u2015\u2212]|(?<!\w)-|-(?!\w))")
 
 
 def scope_words(text):
     """Strip only release qualifiers. An unknown subject keeps its own status."""
-    return set(re.split(r"[\s:()\[\]_-]+", VERSION.sub("", text).strip(" .!:()[]"))) - QUALIFIERS - {""}
+    words = SEPARATOR.sub(" ", VERSION.sub(" ", text)).strip(" .!:()[]")
+    return set(re.split(r"[\s\[\]_-]+", words)) - QUALIFIERS - {""}
+
+
+def starts_notice(clause, separator, field):
+    """A trailing status inherits the previous target. A new target starts its own clause."""
+    version = VERSION.search(field)
+    if VERSION.search(clause):
+        return bool(version)
+
+    # A label, a package ID or a leading state still qualifies the next field.
+    # A description can introduce a local plan ("Converts files (planned for v1.2.3)").
+    state = STATE.search(field)
+    if not version and not (state and scope_words(field[:state.start()])):
+        return False
+    return (separator != ":" and len(clause.split()) > 1 and "." not in clause
+            and not STATE.search(clause) and not scope_words(clause) <= SUBJECTS)
+
+
+def clauses(text):
+    for sentence in SENTENCE.split(text):
+        fields = SEPARATOR.split(sentence)
+        clause = fields[0]
+        for separator, field in zip(fields[1::2], fields[2::2]):
+            if starts_notice(clause, separator, field):
+                yield clause.strip()
+                clause = field
+            else:
+                clause += separator + field
+        yield clause.strip()
 
 
 def draft_statement(text, version, section, *, badge=False):
@@ -45,22 +78,37 @@ def draft_statement(text, version, section, *, badge=False):
     if versions and version not in versions:
         return False
     state = STATE.search(text)
-    if not state and section != "unreleased":
+    if state:
+        before = text[:state.start()]
+    elif section == "unreleased" and versions:
+        # A bare listing can introduce arbitrary release details.
+        before = text[:VERSION.search(text).start()]
+    else:
         return False
-    # A plan or version listing can introduce details after the version.
-    before = text[:state.start()] if state else DETAILS.split(text, maxsplit=1)[0]
     subject = scope_words(before)
     if not subject <= SUBJECTS:
         # An unrelated label scopes a bare state, but cannot hide a message
         # that names the release itself.
-        subject = scope_words(before.partition(":")[2])
-        if not subject or not subject <= SUBJECTS:
+        label, _, message = before.partition(":")
+        subject = scope_words(message)
+        if VERSION.search(label) or not subject or not subject <= SUBJECTS:
             return False
-    if state and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
-        # The subject can follow the state ("Planned release: v1.2.3").
-        # Keep other nouns such as "unreleased files" and "pending records".
-        tail = DETAILS.split(text[state.end():], maxsplit=1)[0].partition("(")[0]
-        if not scope_words(tail) <= SUBJECTS:
+    if state and state["required"] and "approval" not in subject:
+        return False
+    if state and (target := VERSION.search(text, state.end())):
+        # A trailing version can name its own product ("Approval required for X").
+        if not scope_words(text[state.end():target.start()]) <= SUBJECTS:
+            return False
+    elif state and state["passive"]:
+        tail = text[state.end():].strip()
+        if tail.startswith(("for ", "before ", "to ")) and not scope_words(tail) <= SUBJECTS:
+            return False
+    elif state and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
+        # Keep the noun in "unreleased files" but stop at the next detail.
+        boundary = SEPARATOR.search(text, state.end())
+        tail = text[state.end():boundary.start() if boundary else None].strip()
+        plan = state["adjective"] == "planned" and subject and tail.startswith("for ")
+        if not plan and not scope_words(tail) <= SUBJECTS:
             return False
     if section == "unreleased":
         # The section already supplies the draft state, even for a bare listing.
@@ -131,7 +179,7 @@ def check_release_markers(prose, source, version, section="readme"):
             raise ValueError(f"{source} still contains the coming-soon heading.")
 
     for value, badge in statements(prose):
-        for line in SENTENCE.split(value.casefold()):
+        for line in clauses(value.casefold()):
             if not draft_statement(line, version, section, badge=badge):
                 continue
             if section == "unreleased":

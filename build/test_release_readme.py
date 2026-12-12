@@ -7,6 +7,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from inspect_package import check_package_readme
+from release_readme import check_release_readme
+from release_version import validate
 
 
 def picture(dark="dark.svg", light="light.svg", fallback="build.svg"):
@@ -24,6 +26,9 @@ class ReleaseReadmeTests(unittest.TestCase):
     status = "https://img.shields.io/badge/Status-Unreleased-yellow"
     override = "https://img.shields.io/badge/Build-Unreleased-yellow?label=Status"
     badges = (
+        ("unreleased badge", "![](https://img.shields.io/badge/Release_v0.1.0-Approval_required-yellow)"),
+        ("unreleased badge", "![](https://img.shields.io/static/v1?label=Release&message=v0.1.0+%E2%80%94+Unreleased)"),
+        (None, "![](https://img.shields.io/badge/Other.Tool_0.1.0-Approval_required-yellow)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Package_release_status-Unreleased-yellow)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Public_release_status-Unreleased-yellow)"),
         ("unreleased badge", "![](https://img.shields.io/badge/Build-Unreleased-yellow?label=Package%20publication%20status)"),
@@ -111,6 +116,12 @@ class ReleaseReadmeTests(unittest.TestCase):
         (None, "![](https://example.org/badge/Status-Unreleased-yellow)"),
     )
     drafts = (
+        ("draft release", "**Release v0.1.0** &ndash; <em>Unreleased</em>"),
+        ("draft release", "Publication of v0.1.0 still requires approval."),
+        ("draft release", "Release date for v0.1.0: TBD"),
+        ("draft release", "Preserves dictionary bytes (planned for KeelMatrix.SavToZsav v0.1.0)."),
+        (None, "Release v0.1.1, pending approval."),
+        (None, "Other.Tool 0.1.0, pending approval."),
         ("draft release", "Conversion is not yet publicly released."),
         ("draft release", "Publication is awaiting approval."),
         ("draft release", "Publication of **v0.1.0** is awaiting approval."),
@@ -207,6 +218,110 @@ class ReleaseReadmeTests(unittest.TestCase):
         ("coming-soon heading", "<h2>Installation (Coming <em>Soon</em>)</h2>"),
         ("coming-soon heading", "## [Installation](#install) (Coming&nbsp;Soon)"),
     )
+
+    def check_notice(self, marker, draft, listed):
+        pending = self.changelog.replace("[Unreleased]", "[Unreleased]\n\n- " + marker)
+        for check, reject in (
+            (lambda: check_release_readme(self.finalized + marker, "Root README", "0.1.0"), draft),
+            (lambda: validate("0.1.0", "v0.1.0", self.changelog + marker), draft),
+            (lambda: validate("0.1.0", "v0.1.0", pending), listed),
+        ):
+            if reject:
+                with self.assertRaisesRegex(ValueError, "draft release|unreleased badge|listed under Unreleased"):
+                    check()
+            else:
+                check()
+
+    def test_release_clauses(self):
+        for subject, applies in (("Release v0.1.0", True), ("v0.1.0", True),
+                                 ("NuGet publication v0.1.0", True), ("Release v0.1.1", False),
+                                 ("Other.Tool 0.1.0", False)):
+            for form in ("{} - {}", "{} – {}", "{}—{}", "**{}** &ndash; <em>{}</em>",
+                         "{} &#x2014; {}", "{}, {}", "{}: {}", "{} ({})"):
+                for state in ("Unreleased", "Pending approval", "Not yet available on NuGet", "Planned", "TBD"):
+                    marker = form.format(subject, state)
+                    with self.subTest(marker=marker):
+                        self.check_notice(marker, applies, applies)
+
+    def test_approval_and_release_date(self):
+        for subject, applies in (("v0.1.0", True), ("KeelMatrix.SavToZsav 0.1.0", True),
+                                 ("v0.1.1", False), ("Other.Tool 0.1.0", False)):
+            for phrase in ("Publication of {} still requires approval.", "Release {} needs final NuGet approval.",
+                           "Approval for publication of {} is still required.", "Approval required for {}.",
+                           "Approval required before publication of {}.", "Approval required to publish {}.",
+                           "NuGet approval is required for the release of {}.", "Release date for {}: TBD",
+                           "{} publication date — TBD", "TBD: release date for {}"):
+                with self.subTest(phrase=phrase, subject=subject):
+                    self.check_notice(phrase.format(subject), applies, applies)
+        for marker in ("Release date: TBD.", "Publication still requires approval.", "Approval is required.",
+                       "Preserves bytes, publication is awaiting approval."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, True, False)
+        for marker in ("Publication approved.", "Release date: 2026-01-01.", "Approval is not required.",
+                       "The package does not require approval.", "Data access requires approval.",
+                       "The input date is TBD.", "Preserves dictionary bytes.", "Approval required for Other.Tool.",
+                       "Approval is required for access to survey data."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, False, False)
+
+    def test_local_plans_and_separate_notices(self):
+        for subject, applies in (("v0.1.0", True), ("KeelMatrix.SavToZsav v0.1.0", True),
+                                 ("v0.1.1", False), ("Other.Tool v0.1.0", False),
+                                 ("v0.1.0-rc.1", False), ("v0.1.0.1", False)):
+            for phrase in ("Preserves dictionary bytes (planned for {}).", "SAV conversion (planned for {}).",
+                           "Preserves dictionary bytes, planned for {}.", "Converts files — planned for {}.",
+                           "Preserves labels (release {} — pending approval).",
+                           "Release v0.1.1 approved, release {} pending approval."):
+                with self.subTest(phrase=phrase, subject=subject):
+                    self.check_notice(phrase.format(subject), applies, applies)
+        for marker in ("Publication of v0.1.0 was approved.", "Release date for v0.1.0: 2026-01-01.",
+                       "Release v0.1.0 approved, v0.1.1 pending approval.",
+                       "Release v0.1.1, pending approval, v0.1.0 approved.",
+                       "Release v0.1.0, approved, Other.Tool 0.1.0, pending approval.",
+                       "Release v0.1.0 — approved, release v0.1.1 — TBD."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, False, True)
+        for marker in ("Release v0.1.0 — Unreleased — preserves dictionary bytes.",
+                       "Release v0.1.0 (Unreleased) preserves labels.", "Release v0.1.0, planned for next month."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, True, True)
+        for marker in ("Other.Tool (planned for v0.1.0).", "Fixtures: Planned for 0.1.0.",
+                       "Fixtures (planned for v0.1.0).",
+                       "Other.Tool 0.1.0 (approval required).", "Other.Tool 0.1.0, still requires approval.",
+                       "Other.Tool v0.1.0: release date TBD.", "Other.Tool v0.1.0: publication pending.",
+                       "The survey data is private (approval required)."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, False, False)
+
+    def test_image_release_clauses(self):
+        for subject, applies in (("v0.1.0", True), ("v0.1.1", False), ("Other.Tool 0.1.0", False)):
+            for image in (
+                "![Release {} &mdash; Unreleased](info.svg)",
+                '<img src="info.svg" title="Release {} &mdash; Not yet available on NuGet">',
+                "![Approval is required for {}](info.svg)",
+                "![Preserves labels (planned for {})](info.svg)",
+                '<img src="info.svg" title="Release date for {}: TBD">',
+                "![](https://img.shields.io/static/v1?label=Release&message={}+%E2%80%94+Unreleased&color=yellow)",
+                "![](https://img.shields.io/badge/Release_{}-Approval_required-yellow)",
+                "![](https://img.shields.io/badge/Approval_required-{}-yellow)",
+                "![](https://img.shields.io/badge/Release_date_for_{}-TBD-yellow)",
+                "![](https://img.shields.io/badge/Release-{}_%E2%80%93_Unreleased-yellow)",
+                "![](https://img.shields.io/static/v1?label=Release+{}%2C&message=pending+approval)",
+                "![](https://img.shields.io/static/v1?message=Approval+required&label=Publication+of+{})",
+                "![](https://img.shields.io/static/v1?label=Release+date&message={}%3A+TBD)",
+                "![](https://img.shields.io/badge/Build-Approval_required-yellow?label=Release+{})",
+                "![](https://img.shields.io/badge/Release-Planned_for_{}-yellow)",
+                "![](https://img.shields.io/static/v1?message=Planned+for+{}&label=Release)",
+            ):
+                target = subject.replace(" ", "%20") if "img.shields.io" in image else subject
+                with self.subTest(image=image, subject=subject):
+                    self.check_notice(image.format(target), applies, applies)
+        for image in ("![](https://img.shields.io/badge/Release_v0.1.0-Approval_required-yellow?label=Review)",
+                      "![](https://img.shields.io/badge/Test_fixtures-Planned_for_v0.1.0-blue)",
+                      "![](https://img.shields.io/badge/Other.Tool_v0.1.0-Release_date_TBD-yellow)",
+                      "![Other.Tool 0.1.0: Approval required](info.svg)"):
+            with self.subTest(image=image):
+                self.check_notice(image, False, False)
 
     def check_pre_tag(self, readme, changelog, error):
         command = Path(__file__).with_name("release_version.py")
