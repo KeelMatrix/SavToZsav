@@ -3,11 +3,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from zipfile import ZipFile
 
 from inspect_package import check_package_readme
-from release_readme import check_release_readme
+from release_markdown import parse_document, rendered_prose
+from release_readme import check_release_markers, check_release_readme
 from release_version import validate
 
 
@@ -375,6 +377,75 @@ class ReleaseReadmeTests(unittest.TestCase):
                 marker = left[0] + boundary + right[0] + "."
                 with self.subTest(marker=marker):
                     self.check_notice(marker, left[1] or right[1], left[2] or right[2])
+
+    def test_neighboring_products_cannot_supply_a_version_or_take_a_plan(self):
+        self.check_pair(("KeelMatrix.SavToZsav is not yet publicly released", True, False),
+                        ("Other.Tool v0.1.1 — Unreleased", False, False))
+        self.check_pair(("Approval required for KeelMatrix.SavToZsav", True, False),
+                        ("Other.Tool v0.1.1 — Approved", False, False))
+        self.check_pair(("Planned release: Other.Tool v0.1.0", False, False),
+                        ("Approved: KeelMatrix.SavToZsav v0.1.1", False, False))
+
+    def test_independent_draft_and_listing_decisions(self):
+        # Expected outcomes are properties of each notice in isolation.
+        cases = [
+            ("The package is not available on NuGet yet", True, False),
+            ("Publication is awaiting approval", True, False),
+            ("SavToZsav build pending", False, False),
+            ("SavToZsav (build passing)", False, False),
+        ]
+        for target, applies, listed in (
+            ("KeelMatrix.SavToZsav", True, False), ("The package", True, False),
+            ("SavToZsav (net8.0) v0.1.0", True, True), ("v0.1.0", True, True),
+            ("KeelMatrix.SavToZsav v0.1.1", False, False), ("v0.1.1", False, False),
+            ("Other.Tool", False, False), ("Other.Tool v0.1.0", False, False),
+            ("Other.Tool v0.1.1", False, False),
+        ):
+            cases.extend([
+                (f"Planned release:\n{target}", applies, listed),
+                (f"Approval required for {target}", applies, listed),
+                (f"{target} — Unreleased", applies, listed),
+                (f"{target} is not yet publicly released", applies, listed),
+                (f"Approved: {target}", False, listed),
+                (f"{target} approved", False, listed),
+            ])
+
+        def check(text, draft, listed):
+            prose = rendered_prose(parse_document(text).children)
+            for section, reject in (("readme", draft), ("dated", draft), ("unreleased", listed)):
+                if reject:
+                    with self.assertRaisesRegex(ValueError, "draft release|listed under Unreleased", msg=text):
+                        check_release_markers(prose, section, "0.1.0", section)
+                else:
+                    check_release_markers(prose, section, "0.1.0", section)
+
+        for case in cases:
+            check(*case)
+        for (left, draft, listed), (right, other_draft, other_listed) in product(cases, repeat=2):
+            for boundary in (" ", "\n", "  \n", "<br>", ", ", ": ", " &mdash; "):
+                check(left + boundary + right, draft or other_draft, listed or other_listed)
+
+    def test_listings_without_a_status_remain_independent(self):
+        for other in ("v0.1.1", "Other.Tool v0.1.0"):
+            self.check_pair((other, False, False), ("Release v0.1.0", False, True))
+            self.check_pair((other, False, False), ("Release v0.1.0 — Draft", True, True))
+
+    def test_version_only_notice_and_standalone_status(self):
+        for boundary in ("\n", "  \n", "<br>"):
+            self.check_notice(f"Approved: Other.Tool{boundary}v0.1.1 — Unreleased", False, False)
+            self.check_notice(f"Approved: Other.Tool v0.1.1{boundary}Unreleased", True, False)
+            self.check_notice(f"Approval required before publication of Other.Tool{boundary}v0.1.0 approved",
+                              False, True)
+
+    def test_badge_and_title_preserve_independent_subjects(self):
+        for message, draft, listed in (
+            ("Approval required for KeelMatrix.SavToZsav, Other.Tool v0.1.1 approved", True, False),
+            ("Planned release: Other.Tool v0.1.0, Approved: KeelMatrix.SavToZsav v0.1.1", False, False),
+            ("The package is not available on NuGet yet, SavToZsav v0.1.0 approved", True, True),
+        ):
+            self.check_notice(f'![Info](info.svg "{message}")', draft, listed)
+            url = "https://img.shields.io/static/v1?label=Release&message=" + message.replace(" ", "+")
+            self.check_notice(f"![]({url}&color=yellow)", draft, listed)
 
     def test_wrapped_notices_keep_their_own_subject_and_version(self):
         current = "KeelMatrix.SavToZsav v0.1.0"

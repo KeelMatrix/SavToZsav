@@ -1,16 +1,13 @@
 """Check the tag, version and changelog structure. Reject listings for the tagged version under
 Unreleased and draft notices for this release in the dated entry or root README, including
-badges, outstanding approvals and TBD release dates. A status before or after its
-package and whole version stays with that target across line breaks. Each adjacent
-notice is checked separately. Badge labels supply a subject only when the message
-leaves it implicit."""
+badges, outstanding approvals and TBD release dates."""
 import argparse
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from release_markdown import parse_document, rendered_prose
-from release_readme import INITIAL_VERSION, check_release_markers, check_release_readme
+from release_readme import INITIAL_VERSION, NOTICE_HELP, check_release_markers, check_release_readme
 
 
 STABLE_VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
@@ -85,7 +82,7 @@ def validate(version, tag, changelog):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__ + " " + NOTICE_HELP)
     parser.add_argument("version")
     parser.add_argument("tag")
     parser.add_argument("changelog", type=Path)

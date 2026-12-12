@@ -9,7 +9,7 @@ import xml.etree.ElementTree as et
 import zipfile
 from pathlib import Path
 
-from release_readme import INITIAL_VERSION, check_release_readme
+from release_readme import INITIAL_VERSION, NOTICE_HELP, check_release_readme
 
 ROOT = Path(__file__).resolve().parents[1]
 ID = "KeelMatrix.SavToZsav"
@@ -118,9 +118,6 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument("--release", action="store_true",
                         help="reject draft notices and badges for this package version in the archived README, "
-                             "including outstanding approvals and TBD release dates. A status before or after "
-                             "its package and whole version stays with that target across line breaks. Each "
-                             "adjacent notice is checked separately. Badge labels supply a subject only when "
-                             "the message leaves it implicit.")
+                             "including outstanding approvals and TBD release dates. " + NOTICE_HELP)
     args = parser.parse_args()
     inspect(args.directory, args.version, args.commit, args.release)
