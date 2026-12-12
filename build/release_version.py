@@ -67,7 +67,9 @@ def validate(version, tag, changelog):
     start = boundaries[1]
     end = boundaries[2] if len(boundaries) > 2 else len(blocks)
     pending_text = rendered_prose(blocks[boundaries[0] + 1:start]).text
-    if re.search(r"(?<![\w.])" + re.escape(version) + r"(?!\w|\.\d)", pending_text):
+    # A sentence-ending period is allowed, another numeric component is not.
+    target_id = rf"(?<![\w.])(?:{re.escape(version)}|{re.escape(tag)})(?!\w|\.\d)"
+    if re.search(target_id, pending_text, re.I):
         raise ValueError("The tagged version is still listed under Unreleased.")
 
     body = blocks[start + 1:end]

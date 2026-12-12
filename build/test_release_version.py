@@ -113,6 +113,18 @@ class VersionTests(unittest.TestCase):
         self.check_command("0.1.0", self.final + "- ![](https://img.shields.io/badge/Status-Unreleased-yellow)",
                            False, "unreleased badge")
 
+    def test_pending_release_matches_the_whole_package_version_or_tag(self):
+        pending = "## [Unreleased]"
+        plan = self.final.replace(pending, pending + "\n\n- Planned for {}.")
+        for version in ("0.1.0", "v0.1.0"):
+            for form in ("{}", "[{}]", "**{}**", "[{}](https://example.org)", "<strong>{}</strong>"):
+                with self.subTest(version=version, form=form):
+                    self.check_command("0.1.0", plan.format(form.format(version)), False, "listed under Unreleased")
+        self.check_command("0.1.0", plan.format("v<em>0.1</em>&#46;0"), False, "listed under Unreleased")
+        self.check_command("0.1.0", plan.format(
+            "0.1.1, v0.1.1, 10.1.0, v10.1.0, 0.11.0, 0.1.01, v0.1.00, 0.1.0.1, v0.1.0.10, 1.0.1.0, "
+            "dev0.1.0, 0.1.0beta or [later](https://example.org/v0.1.0)"), True)
+
     def test_only_the_tagged_version_must_be_finalized(self):
         pending = "## [Unreleased]"
         future = self.final.replace(pending, pending + "\n\n- **Planned** for 0.1.1.")

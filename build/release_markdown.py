@@ -1,4 +1,5 @@
 """Read release prose from the CommonMark blocks selected by each check."""
+import re
 from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
@@ -13,6 +14,21 @@ def parse_document(source):
     return SyntaxTreeNode(MARKDOWN.parse(source))
 
 
+def srcset_urls(srcset):
+    """Read each URL before its optional width or pixel density descriptor."""
+    token = re.compile(r"[^,\s]\S*")
+    start = 0
+    while match := token.search(srcset, start):
+        # A URL can contain commas. Only trailing commas end a descriptorless candidate.
+        yield match[0].rstrip(",")
+        start = match.end()
+        if not match[0].endswith(","):
+            separator = srcset.find(",", start)
+            if separator == -1:
+                break
+            start = separator + 1
+
+
 class ProseText(HTMLParser):
     """Collect what a reader sees across inline markup, ignoring link destinations."""
 
@@ -20,6 +36,7 @@ class ProseText(HTMLParser):
         super().__init__()
         self.parts = []
         self.images = []
+        self.in_picture = False
 
     @property
     def text(self):
@@ -29,6 +46,10 @@ class ProseText(HTMLParser):
         self.parts.append(data)
 
     def handle_starttag(self, tag, attrs):
+        if tag == "picture":
+            self.in_picture = True
+        elif tag == "source" and self.in_picture:
+            self.images.append(dict(attrs))
         if tag == "img":
             image = dict(attrs)
             self.images.append(image)
@@ -37,6 +58,8 @@ class ProseText(HTMLParser):
             self.parts.append(" ")
 
     def handle_endtag(self, tag):
+        if tag == "picture":
+            self.in_picture = False
         if tag in block_names:
             self.parts.append(" ")
 
