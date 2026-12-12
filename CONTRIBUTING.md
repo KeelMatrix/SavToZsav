@@ -32,11 +32,15 @@ Verify the final commit independently and confirm that CI passes on that commit 
 
 The release checks read the rendered target entry, root README and archived README. Remove notices that the release is planned, publication requires or awaits approval, the release date is TBD or the package is unavailable. The checks recognize the package name, version and tag across line breaks, emphasis and inline HTML.
 
-A notice can name the package and version before or after the status. Both “KeelMatrix.SavToZsav v0.1.0 (net8.0) — Unreleased” and “Converts .sav files (planned for KeelMatrix.SavToZsav v0.1.0)” block release of 0.1.0. Each notice keeps its own target across commas, colons and dashes. A build status beside a release notice cannot hide it. “Release v0.1.1, pending approval” applies to 0.1.1.
+A notice can name the package and version before or after the status. Both “KeelMatrix.SavToZsav v0.1.0 (net8.0) — Unreleased” and “Converts .sav files (planned for KeelMatrix.SavToZsav v0.1.0)” block release of 0.1.0. A notice can wrap between the plan and its target or between the target and its status.
+
+The checks treat adjacent notices independently across commas, colons, dashes, Markdown line breaks and HTML `<br>`. A build result or an approval for 0.1.1 on the next line cannot clear a draft for 0.1.0. Likewise, a pending 0.1.1 release leaves an approved 0.1.0 unaffected.
 
 Keep listings for the target version out of `[Unreleased]`, even if they say the release was approved. This includes badges and plans such as “Preserves labels (planned for v0.1.0)”. Plans for 0.1.1 can stay there.
 
-The checks read image alt text, titles and static Shields badges. A query label replaces the path label, even when blank. An `Unreleased` message fails with no label, a blank label or a release label such as `Public release status`, `NuGet publication` or `Release v0.1.0`. A label such as `Test fixtures` gives a bare status or version-only plan its subject. A message such as `Approval required for KeelMatrix.SavToZsav v0.1.0` still blocks 0.1.0 even under a `SavToZsav build` label. The archived README must match its project-local source byte for byte in every build.
+The checks read image alt text, titles and static Shields badges. A query label replaces the path label, even when blank. An `Unreleased` message fails with no label, a blank label or a release label such as `Public release status`, `NuGet publication` or `Release v0.1.0`.
+
+A label such as `Test fixtures` gives a bare status or version-only plan its subject. An explicit package statement keeps its own subject even without a version. Under a `SavToZsav build` label, both “Approval required for KeelMatrix.SavToZsav v0.1.0” and “The package is not available on NuGet yet” block 0.1.0. The archived README must match its project-local source byte for byte in every build.
 
 Describe what the first release provides. For example, write “Preserves value labels.” Wording such as “Now preserves value labels” or “Fixed missing labels” implies a change from an earlier release and fails the check. Review every bullet against the package at the commit to be tagged. Later versions can describe fixes and other material differences from the preceding published version, with dated entries in descending version order.
 

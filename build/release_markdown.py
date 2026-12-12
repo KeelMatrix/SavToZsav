@@ -45,10 +45,10 @@ class ProseText(HTMLParser):
         return " ".join(self.with_alt)
 
     def end_paragraph(self):
-        paragraph = " ".join("".join(self.parts).split())
+        paragraph = "".join(self.parts).strip()
         if paragraph:
             self.paragraphs.append(paragraph)
-            self.with_alt.append(paragraph)
+            self.with_alt.append(" ".join(paragraph.split()))
         self.parts.clear()
 
     def handle_data(self, data):
@@ -67,7 +67,9 @@ class ProseText(HTMLParser):
             self.end_paragraph()
             if alt := image.get("alt"):
                 self.with_alt.append(" ".join(alt.split()))
-        elif tag == "br" or tag in block_names:
+        elif tag == "br":
+            self.parts.append("\n")
+        elif tag in block_names:
             self.parts.append(" ")
 
     def handle_endtag(self, tag):

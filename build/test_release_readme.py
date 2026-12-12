@@ -354,6 +354,61 @@ class ReleaseReadmeTests(unittest.TestCase):
                 with self.subTest(marker=marker):
                     self.check_notice(marker, draft, True)
 
+    def test_neighboring_releases_have_independent_verdicts(self):
+        current = "KeelMatrix.SavToZsav v0.1.0"
+        future = "KeelMatrix.SavToZsav v0.1.1"
+        for draft, approved in ((current, future), (future, current)):
+            for separator in (" — ", ": ", ", ", " - ", " &ndash; "):
+                for state in ("Unreleased", "Pending approval", "Not yet available on NuGet", "TBD"):
+                    first = (f"{draft} (net8.0){separator}**{state}**", draft == current, draft == current)
+                    second = (f"{approved} — Approved", False, approved == current)
+                    self.check_pair(first, second)
+
+    def check_pair(self, first, second):
+        for text, draft, listed in (first, second):
+            with self.subTest(isolated=text):
+                self.check_notice(text, draft, listed)
+        for left, right in ((first, second), (second, first)):
+            for boundary in ("<br>", "  \n", "\n", "\n\n"):
+                marker = left[0] + boundary + right[0] + "."
+                with self.subTest(marker=marker):
+                    self.check_notice(marker, left[1] or right[1], left[2] or right[2])
+
+    def test_wrapped_notices_keep_their_own_subject_and_version(self):
+        current = "KeelMatrix.SavToZsav v0.1.0"
+        for other in ("SavToZsav build pending", "SavToZsav build passing",
+                      "Other.Tool v0.1.0 — Unreleased", "SavToZsav v0.1.0.1 — Unreleased",
+                      "SavToZsav v0.1.0-rc.1 — Unreleased", "SavToZsav v0.1.0+meta — Unreleased",
+                      "KeelMatrix.SavToZsav v0.1.1 — Unreleased"):
+            for state in ("Unreleased", "Approved"):
+                self.check_pair((f"{current} — {state}", state == "Unreleased", True),
+                                (other, False, False))
+
+        for version in ("v0.1.0", "v0.1.1"):
+            applies = version == "v0.1.0"
+            for wrap in ("<br/>", "  \n", "\n"):
+                target = f"KeelMatrix.SavToZsav{wrap}(net8.0) {version}"
+                for notice in (f"{target} —{wrap}Pending{wrap}approval",
+                               f"{target} is not{wrap}available on NuGet yet",
+                               f"Planned for{wrap}{target}", f"Approval required for{wrap}{target}"):
+                    self.check_pair((notice, applies, applies), (current + " approved", False, True))
+
+    def test_wrapped_release_after_pending_build(self):
+        for wrap in ("<br>", "  \n", "\n"):
+            build = ("SavToZsav build pending", False, False)
+            self.check_pair(build, (f"Approval{wrap}required for KeelMatrix.SavToZsav v0.1.0", True, True))
+            self.check_pair(build, (f"Release date for KeelMatrix.SavToZsav v0.1.1:{wrap}TBD", False, False))
+            self.check_pair(build, (f"Publication of SavToZsav v0.1.1{wrap}requires approval", False, False))
+
+    def test_format_version_cannot_complete_a_wrapped_plan(self):
+        for version, applies in (("v0.1.0", True), ("v0.1.1", False), ("v0.1.0-rc.1", False)):
+            for wrap in ("<br>", "  \n", "\n"):
+                target = f"KeelMatrix.SavToZsav{wrap}{version}"
+                for plan in ("planned for", "approval required for"):
+                    marker = f"Uses format 0.1.0: {plan}{wrap}{target}."
+                    with self.subTest(marker=marker):
+                        self.check_notice(marker, applies, applies)
+
     def test_adjacent_targets_keep_their_own_status(self):
         for target, draft in (("SavToZsav v0.1.0 — Unreleased", True),
                               ("SavToZsav v0.1.1 — Unreleased", False),
@@ -432,6 +487,20 @@ class ReleaseReadmeTests(unittest.TestCase):
             with self.subTest(label=label):
                 self.check_notice(f"![]({url}SavToZsav+v0.1.0+approved)", False, True)
                 self.check_notice(f"![]({url}Planned+for+v0.1.0)", False, False)
+
+    def test_badge_label_only_supplies_an_implicit_subject(self):
+        for label, release in (("Release", True), ("", True), ("SavToZsav+build", False),
+                               ("Test+fixtures", False), ("Other.Tool", False)):
+            for message, draft, listed in (("The package is not available on NuGet yet.", True, False),
+                                           ("The NuGet package is not available at this time.", True, False),
+                                           ("The package is available.", False, False),
+                                           ("The package v0.1.1 is pending.", False, False),
+                                           ("Unreleased", release, False),
+                                           ("Planned for v0.1.0", release, release)):
+                for url in (f"static/v1?label={label}&message={message.replace(' ', '+')}&color=yellow",
+                            f"badge/Release-{message.replace(' ', '_')}-yellow?%6Cabel={label}"):
+                    with self.subTest(url=url):
+                        self.check_notice(f"![](https://img.shields.io/{url})", draft, listed)
 
     def test_image_release_clauses(self):
         for subject, applies in (("v0.1.0", True), ("v0.1.1", False), ("Other.Tool 0.1.0", False)):

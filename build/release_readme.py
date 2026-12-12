@@ -36,6 +36,9 @@ STATE = re.compile(
     rf"(?P<availability>unavailable|{NEGATED}(?:available|listed)))\b")
 PREPOSITION = r"\b(?:for|of|before|to)\b"
 FORWARD_REFERENCE = re.compile(rf"(?:{STATE.pattern}|\bapproval) {PREPOSITION}")
+# Positive states also complete a notice, but never reject a release.
+NOTICE_STATE = re.compile(rf"{STATE.pattern}|\b(?:approved|passing|available|published|released)\b")
+CONTINUATION = re.compile(rf"{PREPOSITION}|{NUGET}\b")
 SENTENCE = re.compile(r"(?<=[.!?;])\s+|\s+(?:but|and)\s+")
 # Parenthesized frameworks qualify the target on either side of its version.
 FRAMEWORK = re.compile(r"\(\s*(?:\.net\s+|net(?:standard|coreapp)?)\d+(?:\.\d+)*(?:-[\w.]+)?\s*\)")
@@ -68,20 +71,54 @@ def named_notices(text):
     yield text[start:].strip()
 
 
+def notice_lines(text):
+    """Bind trailing states before splitting punctuation inside a notice."""
+    # Keep break offsets so we can also read a wrapped phrase on either side.
+    prose = text.replace("\n", " ")
+    start = 0
+    state = NOTICE_STATE.search(prose)
+    for boundary in re.finditer("\n", text):
+        if not state:
+            break
+        end, following = boundary.span()
+        # Test completeness on the left alone. Otherwise "build pending"
+        # can consume "Release" or "Publication" from the following line.
+        if state.start() >= end or not NOTICE_STATE.match(prose, state.start(), end):
+            continue
+        if CONTINUATION.match(prose, following):
+            continue
+        notice = prose[start:end]
+        # A version before "planned for" can belong to a format description.
+        # Only a version after the reference can complete that plan.
+        if any(not VERSION.search(notice, ref.end()) for ref in FORWARD_REFERENCE.finditer(notice)):
+            continue
+        if not VERSION.search(notice) and not scope_words(STATE.sub(" ", notice)):
+            continue
+        yield notice
+        start = following
+        state = NOTICE_STATE.search(prose, start)
+    yield prose[start:]
+
+
 def clauses(text):
     """Keep a target with its status, starting a new clause for each new target."""
-    for sentence in SENTENCE.split(text):
-        fields = SEPARATOR.split(sentence)
-        clause = fields[0]
-        for index in range(2, len(fields), 2):
-            field = fields[index]
-            following = fields[index + 1:index + 3]
-            if starts_notice(clause, field, following):
-                yield from named_notices(clause)
-                clause = field
-            else:
-                clause += fields[index - 1] + field
-        yield from named_notices(clause)
+    for notice in notice_lines(text):
+        for sentence in SENTENCE.split(notice):
+            yield from sentence_clauses(sentence)
+
+
+def sentence_clauses(sentence):
+    fields = SEPARATOR.split(sentence)
+    clause = fields[0]
+    for index in range(2, len(fields), 2):
+        field = fields[index]
+        following = fields[index + 1:index + 3]
+        if starts_notice(clause, field, following):
+            yield from named_notices(clause)
+            clause = field
+        else:
+            clause += fields[index - 1] + field
+    yield from named_notices(clause)
 
 
 def starts_notice(clause, field, following):
@@ -170,10 +207,12 @@ def draft_statement(text, version, section, *, badge=False, label=""):
     listing = VERSION.search(text, package.end() if package else 0)
     # A bare status or version-only plan inherits the effective badge label.
     # A named package or explicit publication notice supplies its own subject.
-    if label and not package and not (listing and scope_words(STATE.sub(" ", text)) & SUBJECTS):
-        if not scope_words(label) <= SUBJECTS:
-            return False
-        listing = listing or VERSION.search(label)
+    if label and not package:
+        subjects = scope_words(STATE.sub(" ", text)) & SUBJECTS
+        if "package" not in subjects and not (listing and subjects):
+            if not scope_words(label) <= SUBJECTS:
+                return False
+            listing = listing or VERSION.search(label)
     if listing:
         if listing[1] != version or notice_subject(listing.string[:listing.start()], True) is None:
             return False
@@ -220,7 +259,7 @@ def shield_fields(url):
 
 def normalized(value):
     text = FRAMEWORK.sub(" ", (value or "").casefold())
-    return " ".join(text.split())
+    return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
 
 
 def statements(prose):
