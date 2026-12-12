@@ -15,6 +15,7 @@ INITIAL_VERSION = "0.1.0"
 # Read a whole version, including any extra components or suffix, before comparing.
 VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,}(?:[-+]\w+(?:[.-]\w+)*)?)(?!\w|\.\d)", re.I)
 PACKAGE_NAME = re.compile(r"(?<![\w.-])(?:keelmatrix\.)?savtozsav(?![\w-]|\.\w)")
+QUALIFIED_NAME = re.compile(r"\b\w+\.\w+")
 SUBJECTS = {
     "nuget", "nuget.org", "package", "project", "savtozsav", "keelmatrix.savtozsav",
     "conversion", "release", "publication", "version", "tag", "approval", "state", "status", "date",
@@ -34,11 +35,13 @@ STATE = re.compile(
     rf"(?P<adjective>planned|pending|draft|unreleased|unpublished)|"
     rf"{NEGATED}(?:published|released|approved|{NUGET})|"
     rf"(?P<availability>unavailable|{NEGATED}(?:available|listed)))\b")
-PREPOSITION = r"\b(?:for|of|before|to)\b"
-FORWARD_REFERENCE = re.compile(rf"(?:{STATE.pattern}|\bapproval) {PREPOSITION}")
+# A complete build result has its own subject, even when it names this package.
+BUILD_RESULT = re.compile(rf"(?:{PACKAGE_NAME.pattern}\s*)?\(?\bbuild\s+(?:passing|pending)\b\)?")
 # Positive states also complete a notice, but never reject a release.
-NOTICE_STATE = re.compile(rf"{STATE.pattern}|\b(?:approved|passing|available|published|released)\b")
-CONTINUATION = re.compile(rf"{PREPOSITION}|{NUGET}\b")
+NOTICE_STATE = re.compile(rf"(?:{STATE.pattern}|\b(?P<positive>approved|passing|available|published|released)\b)"
+                          rf"(?: yet\b)?(?: {NUGET}\b)?(?: yet\b)?")
+LINK = r"\b(?:for|of|before|to)\b"
+NEXT_STATE = re.compile(rf"{APPROVAL_QUALIFIERS}(?:{STATE.pattern}|\w+ {LINK})")
 SENTENCE = re.compile(r"(?<=[.!?;])\s+|\s+(?:but|and)\s+")
 # Parenthesized frameworks qualify the target on either side of its version.
 FRAMEWORK = re.compile(r"\(\s*(?:\.net\s+|net(?:standard|coreapp)?)\d+(?:\.\d+)*(?:-[\w.]+)?\s*\)")
@@ -52,87 +55,75 @@ def scope_words(text):
     return set(re.split(r"[\s\[\]_-]+", words)) - QUALIFIERS - {""}
 
 
-def named_notices(text):
-    """A soft break can leave two named releases in the same field."""
-    names = PACKAGE_NAME.finditer(text)
-    previous = next(names, None)
+def leading_state(before):
+    """Only release words or a package name may intervene before the version."""
+    states = list(NOTICE_STATE.finditer(before))
+    if not states:
+        return None
+    state = states[-1]
+    if scope_words(QUALIFIED_NAME.sub(" ", before[state.end():])) <= SUBJECTS:
+        return state
+    return None
+
+
+def links_target(between):
+    """A preposition or label can require a target even before an approval."""
+    label = PACKAGE_NAME.split(between, maxsplit=1)[0].rstrip()
+    return re.search(rf"(?:{LINK}|\w:)$", label)
+
+
+def trailing_end(text, state, limit):
+    """Stop at a complete state if the next notice starts inside it."""
+    for space in re.finditer(" ", state[0]):
+        end = state.start() + space.start()
+        if not NOTICE_STATE.fullmatch(text, state.start(), end):
+            continue
+        # For example, "Pending" then "Approval required for ..." can
+        # otherwise consume the first word of the second notice.
+        if NEXT_STATE.match(text, end + 1, limit):
+            return end
+    return state.end()
+
+
+def version_notices(text):
+    """Pair states with whole targets before separating neighboring notices."""
+    versions = VERSION.finditer(text)
+    current = next(versions, None)
     start = 0
-    for package in names:
-        boundary = package.start()
-        # A forward reference such as "planned for" belongs to the next
-        # package. A trailing state such as "build pending" stays behind.
-        for reference in FORWARD_REFERENCE.finditer(text, previous.end(), package.start()):
-            if scope_words(text[reference.end():package.start()]) <= SUBJECTS:
-                boundary = reference.start()
-                break
-        yield text[start:boundary].strip()
-        start = boundary
-        previous = package
+    while current:
+        following = next(versions, None)
+        limit = following.start() if following else len(text)
+        before = text[start:current.start()]
+        end = current.end()
+        trailing = NOTICE_STATE.search(text, end, limit)
+
+        # A number in descriptive prose cannot take a later plan. Another
+        # product, however, owns its own state even if we ignore that product.
+        target = notice_subject(before, True) is not None or QUALIFIED_NAME.search(before)
+        if trailing and target and scope_words(text[end:trailing.start()]) <= SUBJECTS:
+            leading = leading_state(before)
+            if leading and trailing["positive"] and not links_target(before[leading.end():]):
+                # The earlier state stands alone beside a complete approval.
+                yield before[:leading.end()].strip()
+                start += leading.end()
+                leading = None
+            if not leading:
+                end = trailing_end(text, trailing, limit)
+
+        # Keep details and parenthetical qualifications on the last notice.
+        if not following and not (trailing and trailing["positive"] and NOTICE_STATE.search(text, trailing.end())):
+            break
+        yield text[start:end].strip()
+        start = end
+        current = following
     yield text[start:].strip()
 
 
-def notice_lines(text):
-    """Bind trailing states before splitting punctuation inside a notice."""
-    # Keep break offsets so we can also read a wrapped phrase on either side.
-    prose = text.replace("\n", " ")
-    start = 0
-    state = NOTICE_STATE.search(prose)
-    for boundary in re.finditer("\n", text):
-        if not state:
-            break
-        end, following = boundary.span()
-        # Test completeness on the left alone. Otherwise "build pending"
-        # can consume "Release" or "Publication" from the following line.
-        if state.start() >= end or not NOTICE_STATE.match(prose, state.start(), end):
-            continue
-        if CONTINUATION.match(prose, following):
-            continue
-        notice = prose[start:end]
-        # A version before "planned for" can belong to a format description.
-        # Only a version after the reference can complete that plan.
-        if any(not VERSION.search(notice, ref.end()) for ref in FORWARD_REFERENCE.finditer(notice)):
-            continue
-        if not VERSION.search(notice) and not scope_words(STATE.sub(" ", notice)):
-            continue
-        yield notice
-        start = following
-        state = NOTICE_STATE.search(prose, start)
-    yield prose[start:]
-
-
 def clauses(text):
-    """Keep a target with its status, starting a new clause for each new target."""
-    for notice in notice_lines(text):
-        for sentence in SENTENCE.split(notice):
-            yield from sentence_clauses(sentence)
-
-
-def sentence_clauses(sentence):
-    fields = SEPARATOR.split(sentence)
-    clause = fields[0]
-    for index in range(2, len(fields), 2):
-        field = fields[index]
-        following = fields[index + 1:index + 3]
-        if starts_notice(clause, field, following):
-            yield from named_notices(clause)
-            clause = field
-        else:
-            clause += fields[index - 1] + field
-    yield from named_notices(clause)
-
-
-def starts_notice(clause, field, following):
-    versioned = bool(VERSION.search(clause))
-    if not versioned and not PACKAGE_NAME.search(clause):
-        return False
-    new_version = VERSION.search(field)
-    if PACKAGE_NAME.search(field) or (versioned and new_version):
-        return True
-    # Include a leading label or plan with the next target, even across a colon.
-    if field.strip() and following and not new_version and VERSION.search(following[1]):
-        if re.search(PREPOSITION, field) or (following[0] == ":" and not STATE.search(field)):
-            return True
-    return versioned and not STATE.search(field) and not scope_words(field) <= SUBJECTS
+    """A line break inside a paragraph has the same meaning as a space."""
+    for sentence in SENTENCE.split(text):
+        for part in BUILD_RESULT.split(sentence):
+            yield from version_notices(part)
 
 
 def notice_subject(before, versioned):
@@ -160,7 +151,7 @@ def notice_subject(before, versioned):
         # A colon introduces a labeled field. Build, fixture and qualified
         # package names also own parenthetical plans, unlike a description.
         label = (fields[index + 1] == ":" or words & {"build", "builds", "fixture", "fixtures"}
-                 or re.search(r"\b\w+\.\w+", field))
+                 or QUALIFIED_NAME.search(field))
         if not subject and (label or not versioned):
             return None
         break
@@ -174,7 +165,7 @@ def draft_state(text, state, versioned, section, badge):
     words = scope_words(after)
     if target and not words <= SUBJECTS:
         return False
-    if PACKAGE_NAME.search(after) and not SEPARATOR.match(after.lstrip()) and words <= SUBJECTS:
+    if PACKAGE_NAME.search(after) and words <= SUBJECTS:
         # A state introducing an explicit package has its own subject.
         subject = words
     else:
@@ -259,7 +250,7 @@ def shield_fields(url):
 
 def normalized(value):
     text = FRAMEWORK.sub(" ", (value or "").casefold())
-    return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+    return " ".join(text.split())
 
 
 def statements(prose):

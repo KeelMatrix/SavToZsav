@@ -32,9 +32,17 @@ Verify the final commit independently and confirm that CI passes on that commit 
 
 The release checks read the rendered target entry, root README and archived README. Remove notices that the release is planned, publication requires or awaits approval, the release date is TBD or the package is unavailable. The checks recognize the package name, version and tag across line breaks, emphasis and inline HTML.
 
-A notice can name the package and version before or after the status. Both “KeelMatrix.SavToZsav v0.1.0 (net8.0) — Unreleased” and “Converts .sav files (planned for KeelMatrix.SavToZsav v0.1.0)” block release of 0.1.0. A notice can wrap between the plan and its target or between the target and its status.
+A notice can name the package and version before or after the status. Within a paragraph, a soft wrap, a Markdown hard break or an HTML `<br>` works like a space. The check reads the entire target, including a framework such as `(net8.0)` and any version suffix, before separating adjacent notices.
 
-The checks treat adjacent notices independently across commas, colons, dashes, Markdown line breaks and HTML `<br>`. A build result or an approval for 0.1.1 on the next line cannot clear a draft for 0.1.0. Likewise, a pending 0.1.1 release leaves an approved 0.1.0 unaffected.
+For example, both “KeelMatrix.SavToZsav v0.1.0 (net8.0) — Unreleased” and “Converts .sav files (planned for KeelMatrix.SavToZsav v0.1.0)” block 0.1.0. The following plan applies only to 0.1.1, even if the two notices change places or a comma, colon or dash separates them.
+
+```markdown
+KeelMatrix.SavToZsav v0.1.0 — Approved
+Planned release:
+KeelMatrix.SavToZsav v0.1.1
+```
+
+A build result and a completed release notice each keep their own status. A neighboring approval cannot clear a draft for the target version.
 
 Keep listings for the target version out of `[Unreleased]`, even if they say the release was approved. This includes badges and plans such as “Preserves labels (planned for v0.1.0)”. Plans for 0.1.1 can stay there.
 

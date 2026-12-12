@@ -138,6 +138,8 @@ class ReleaseReadmeTests(unittest.TestCase):
         ("draft release", "The package is currently not available."),
         ("draft release", "Release 0.1.0 is planned."),
         ("draft release", "Planned release: v0.1.0."),
+        ("draft release", "Preserves labels (Planned release:\nKeelMatrix.SavToZsav v0.1.0)."),
+        (None, "KeelMatrix.SavToZsav v0.1.0 — Approved<br>Planned release:\nKeelMatrix.SavToZsav v0.1.1."),
         ("draft release", "Planned for v0.1.0: conversion of supported SAV files."),
         ("draft release", "Release v0.1.0 is currently planned for next month."),
         ("draft release", "Version v0.1.0 is planned for publication."),
@@ -400,14 +402,62 @@ class ReleaseReadmeTests(unittest.TestCase):
             self.check_pair(build, (f"Release date for KeelMatrix.SavToZsav v0.1.1:{wrap}TBD", False, False))
             self.check_pair(build, (f"Publication of SavToZsav v0.1.1{wrap}requires approval", False, False))
 
+    def test_planned_release_label_keeps_the_whole_target(self):
+        for target, applies in (("v0.1.0", True), ("KeelMatrix.SavToZsav (net8.0) v0.1.0", True),
+                                ("v0.1.1", False), ("Other.Tool v0.1.0", False),
+                                ("SavToZsav v0.1.0-rc.1", False), ("SavToZsav v0.1.0.1", False),
+                                ("SavToZsav v0.1.0+meta", False)):
+            for wrap in (" ", "\n", "  \n", "<br>"):
+                plan = f"**Planned** release&#58;{wrap}{target.replace(' ', wrap)}"
+                for form in ("{}.", "Converts .sav files ({}).", "SavToZsav build pending, {}.",
+                             "SavToZsav (build passing): {}.", "{}<br>SavToZsav build pending."):
+                    marker = form.format(plan)
+                    with self.subTest(marker=marker):
+                        self.check_notice(marker, applies, applies)
+
+    def test_wrap_at_each_word_beside_an_approved_release(self):
+        for version, other in (("v0.1.0", "v0.1.1"), ("v0.1.1", "v0.1.0")):
+            applies = version == "v0.1.0"
+            approved = f"KeelMatrix.SavToZsav {other} — Approved"
+            target = f"KeelMatrix.SavToZsav {version}"
+            for notice in (f"Planned release: {target}", f"Approval required for {target}",
+                           f"TBD: release date for {target}", f"{target} — Pending approval",
+                           f"{target} is not yet available on NuGet"):
+                words = notice.split()
+                for index in range(1, len(words)):
+                    for wrap in (" ", "\n", "  \n", "<br>"):
+                        plan = " ".join(words[:index]) + wrap + " ".join(words[index:])
+                        for marker, listed in ((plan, applies), (f"{plan}<br>{approved}", True),
+                                               (f"{approved}, {plan}", True)):
+                            with self.subTest(marker=marker):
+                                self.check_notice(marker, applies, listed)
+
     def test_format_version_cannot_complete_a_wrapped_plan(self):
         for version, applies in (("v0.1.0", True), ("v0.1.1", False), ("v0.1.0-rc.1", False)):
             for wrap in ("<br>", "  \n", "\n"):
                 target = f"KeelMatrix.SavToZsav{wrap}{version}"
-                for plan in ("planned for", "approval required for"):
+                for plan in ("planned for", "planned release:", "approval required for", "TBD: release date for"):
                     marker = f"Uses format 0.1.0: {plan}{wrap}{target}."
                     with self.subTest(marker=marker):
                         self.check_notice(marker, applies, applies)
+
+    def test_unversioned_notice_beside_an_approved_target(self):
+        for notice in ("Publication is awaiting approval", "Conversion is not yet publicly released",
+                       "The package is not available on NuGet yet", "It isn’t available yet on NuGet",
+                       "The release hasn't yet been approved for publication", "Release date: TBD"):
+            for approved, listed in (("KeelMatrix.SavToZsav v0.1.0 — Approved", True),
+                                     ("Release v0.1.1 — Approved", False)):
+                self.check_pair((notice, True, False), (approved, False, listed))
+
+    def test_completed_notice_does_not_take_the_next_approval_or_date(self):
+        for version in ("v0.1.0", "v0.1.1"):
+            applies = version == "v0.1.0"
+            target = f"KeelMatrix.SavToZsav {version}"
+            for notice in (f"Approval required for {target}", f"Approval for publication of {target} is required",
+                           f"NuGet approval is required for the release of {target}",
+                           f"Preserves labels: TBD: release date for {target}", f"Pending records ({target} — Draft)"):
+                self.check_pair((notice, applies, applies), ("Release v0.1.1 — Pending", False, False))
+                self.check_pair((notice, applies, applies), ("SavToZsav v0.1.0 — Approved", False, True))
 
     def test_adjacent_targets_keep_their_own_status(self):
         for target, draft in (("SavToZsav v0.1.0 — Unreleased", True),
