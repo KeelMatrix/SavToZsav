@@ -1,7 +1,7 @@
 """Check the tag, version and changelog structure. Reject listings for the tagged version under
 Unreleased and draft notices for this release in the dated entry or root README, including
-badges, outstanding approvals and TBD release dates. An explicit release target takes
-precedence over a surrounding description or badge label."""
+badges, outstanding approvals and TBD release dates. Each notice keeps its own package
+and whole version, even beside a framework qualifier or an unrelated badge label."""
 import argparse
 import re
 from datetime import date, datetime, timezone

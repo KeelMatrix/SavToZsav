@@ -118,7 +118,8 @@ if __name__ == "__main__":
     parser.add_argument("commit")
     parser.add_argument("--release", action="store_true",
                         help="reject draft notices and badges for this package version in the archived README, "
-                             "including outstanding approvals and TBD release dates. An explicit release "
-                             "target takes precedence over a surrounding description or badge label.")
+                             "including outstanding approvals and TBD release dates. Each notice keeps its "
+                             "own package and whole version, even beside a framework qualifier or an "
+                             "unrelated badge label.")
     args = parser.parse_args()
     inspect(args.directory, args.version, args.commit, args.release)

@@ -318,7 +318,50 @@ class ReleaseReadmeTests(unittest.TestCase):
                     with self.subTest(marker=marker):
                         self.check_notice(marker, applies, applies)
 
+    def test_framework_stays_with_the_release(self):
+        for package, version, applies in (("KeelMatrix.SavToZsav", "v0.1.0", True),
+                                          ("SavToZsav", "0.1.0", True),
+                                          ("Other.Tool", "v0.1.0", False),
+                                          ("SavToZsav", "v0.1.1", False)):
+            for target in (f"{package} {version} (net8.0)", f"{package} (net8.0): {version}",
+                           f"{package} {version} (.NET 8)",
+                           f"**{package}** {version} (`net8.0`)"):
+                for form in ("{} — Unreleased.", "{} &mdash;\n<em>pending approval</em>.",
+                             "{} is not available on NuGet yet.", "Approval required for {}.",
+                             "Planned for {}.", "![{}: draft](info.svg)"):
+                    with self.subTest(target=target, form=form):
+                        self.check_notice(form.format(target), applies, applies)
+
+    def test_each_notice_keeps_its_state_and_listing(self):
+        for target, applies in (("KeelMatrix.SavToZsav v0.1.0", True), ("SavToZsav (net8.0) v0.1.0", True),
+                                ("Other.Tool v0.1.0", False), ("SavToZsav v0.1.1", False),
+                                ("SavToZsav v0.1.0.1", False), ("SavToZsav v0.1.0-rc.1", False),
+                                ("SavToZsav v0.1.0+meta", False)):
+            for notice, draft in (("{} — Unreleased", True), ("planned for {}", True),
+                                  ("publication of {} still requires approval", True),
+                                  ("release date for {}: TBD", True), ("{} approved", False)):
+                for form in ("SavToZsav (build pending): {}", "SavToZsav (build passing), {}", "Build pending: {}",
+                             "SavToZsav build pending &mdash;\n{}", "{}, SavToZsav (build pending)"):
+                    marker = form.format(notice.format(target))
+                    with self.subTest(marker=marker):
+                        self.check_notice(marker, applies and draft, applies)
+
+    def test_repeated_package_names_across_soft_breaks(self):
+        for prefix in ("SavToZsav build pending", "SavToZsav v0.1.1 approved"):
+            for description, draft in (("{} — Unreleased", True), ("planned for {}", True),
+                                       ("approval required for {}", True), ("{} approved", False)):
+                marker = prefix + "\n" + description.format("**KeelMatrix.SavToZsav** v0.1.0 (net8.0)")
+                with self.subTest(marker=marker):
+                    self.check_notice(marker, draft, True)
+
     def test_adjacent_targets_keep_their_own_status(self):
+        for target, draft in (("SavToZsav v0.1.0 — Unreleased", True),
+                              ("SavToZsav v0.1.1 — Unreleased", False),
+                              ("Planned for SavToZsav (net8.0): v0.1.1", False),
+                              ("Other.Tool (net8.0): v0.1.0 publication is awaiting approval", False)):
+            for form in ("{}: SavToZsav v0.1.0 approved", "SavToZsav v0.1.0 approved: {}"):
+                with self.subTest(target=target, form=form):
+                    self.check_notice(form.format(target), draft, True)
         for marker in ("SAV conversion (planned for release: v0.1.0).",
                        "Release v0.1.1 approved, planned for release: KeelMatrix.SavToZsav v0.1.0.",
                        "Other.Tool v0.1.0 is pending, KeelMatrix.SavToZsav v0.1.0 — Unreleased.",
@@ -336,6 +379,14 @@ class ReleaseReadmeTests(unittest.TestCase):
                        "KeelMatrix.SavToZsav v0.1.0 is approved, Fixtures: Unreleased."):
             with self.subTest(marker=marker):
                 self.check_notice(marker, False, True)
+
+    def test_implicit_plan_keeps_its_subject(self):
+        for label in ("Fixtures", "Test fixtures", "SavToZsav build", "Other.Tool"):
+            for form in ("{}: Planned for v0.1.0.", "{} (planned for v0.1.0).",
+                         "![{}: Planned for v0.1.0](info.svg)",
+                         '<img src="info.svg" title="{}: Planned for v0.1.0">'):
+                with self.subTest(label=label, form=form):
+                    self.check_notice(form.format(label), False, False)
 
     def test_image_message_can_supply_its_own_target(self):
         for target, applies in (("KeelMatrix.SavToZsav v0.1.0", True), ("KeelMatrix.SavToZsav v0.1.1", False),
@@ -357,6 +408,30 @@ class ReleaseReadmeTests(unittest.TestCase):
                        "![](https://img.shields.io/badge/Build-Approval_required_for_SavToZsav-yellow)"):
             with self.subTest(marker=marker):
                 self.check_notice(marker, True, False)
+
+    def test_effective_label_cannot_hide_an_explicit_message(self):
+        for target, applies in (("KeelMatrix.SavToZsav v0.1.0", True), ("SavToZsav v0.1.0 (net8.0)", True),
+                                ("Other.Tool v0.1.0", False), ("SavToZsav v0.1.1", False),
+                                ("SavToZsav v0.1.0.1", False), ("SavToZsav v0.1.0-rc.1", False)):
+            query = target.replace(" ", "+").replace("(", "%28").replace(")", "%29")
+            path = query.replace("+", "_").replace("-", "--")
+            for marker in (
+                f"![](https://img.shields.io/static/v1?label=SavToZsav+build&message=Planned+for+{query})",
+                f"![](https://img.shields.io/badge/SavToZsav_build-Approval_required_for_{path}-yellow)",
+                f"![](https://img.shields.io/badge/Release-Planned_for_{path}-yellow?%6Cabel=SavToZsav%20build)",
+                f"![](https://img.shields.io/static/v1?label=Test+fixtures&message={query}+%E2%80%94+Draft)",
+                f"![](https://img.shields.io/static/v1?label={query}&message=Unreleased)",
+                f"![](https://img.shields.io/static/v1?label=Planned+for&message={query})",
+                f"![](https://img.shields.io/static/v1?label={query}+Unreleased&message=Build+passing)",
+                f'<img src="info.svg" title="SavToZsav (build pending) &mdash; {target} is not yet published">',
+            ):
+                with self.subTest(marker=marker):
+                    self.check_notice(marker, applies, applies)
+        for label in ("Build+pending", "SavToZsav+build", "Test+fixtures"):
+            url = f"https://img.shields.io/static/v1?label={label}&message="
+            with self.subTest(label=label):
+                self.check_notice(f"![]({url}SavToZsav+v0.1.0+approved)", False, True)
+                self.check_notice(f"![]({url}Planned+for+v0.1.0)", False, False)
 
     def test_image_release_clauses(self):
         for subject, applies in (("v0.1.0", True), ("v0.1.1", False), ("Other.Tool 0.1.0", False)):

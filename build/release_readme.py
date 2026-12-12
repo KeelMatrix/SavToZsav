@@ -34,7 +34,11 @@ STATE = re.compile(
     rf"(?P<adjective>planned|pending|draft|unreleased|unpublished)|"
     rf"{NEGATED}(?:published|released|approved|{NUGET})|"
     rf"(?P<availability>unavailable|{NEGATED}(?:available|listed)))\b")
+PREPOSITION = r"\b(?:for|of|before|to)\b"
+FORWARD_REFERENCE = re.compile(rf"(?:{STATE.pattern}|\bapproval) {PREPOSITION}")
 SENTENCE = re.compile(r"(?<=[.!?;])\s+|\s+(?:but|and)\s+")
+# Parenthesized frameworks qualify the target on either side of its version.
+FRAMEWORK = re.compile(r"\(\s*(?:\.net\s+|net(?:standard|coreapp)?)\d+(?:\.\d+)*(?:-[\w.]+)?\s*\)")
 # A hyphen inside a version belongs to its suffix. Other dashes separate fields.
 SEPARATOR = re.compile(r"([:,()\u2010-\u2015\u2212]|(?<!\w)-|-(?!\w))")
 
@@ -45,8 +49,27 @@ def scope_words(text):
     return set(re.split(r"[\s\[\]_-]+", words)) - QUALIFIERS - {""}
 
 
+def named_notices(text):
+    """A soft break can leave two named releases in the same field."""
+    names = PACKAGE_NAME.finditer(text)
+    previous = next(names, None)
+    start = 0
+    for package in names:
+        boundary = package.start()
+        # A forward reference such as "planned for" belongs to the next
+        # package. A trailing state such as "build pending" stays behind.
+        for reference in FORWARD_REFERENCE.finditer(text, previous.end(), package.start()):
+            if scope_words(text[reference.end():package.start()]) <= SUBJECTS:
+                boundary = reference.start()
+                break
+        yield text[start:boundary].strip()
+        start = boundary
+        previous = package
+    yield text[start:].strip()
+
+
 def clauses(text):
-    """Keep a trailing status with its target, but separate successive notices."""
+    """Keep a target with its status, starting a new clause for each new target."""
     for sentence in SENTENCE.split(text):
         fields = SEPARATOR.split(sentence)
         clause = fields[0]
@@ -54,112 +77,109 @@ def clauses(text):
             field = fields[index]
             following = fields[index + 1:index + 3]
             if starts_notice(clause, field, following):
-                yield clause.strip()
+                yield from named_notices(clause)
                 clause = field
             else:
                 clause += fields[index - 1] + field
-        yield clause.strip()
+        yield from named_notices(clause)
 
 
 def starts_notice(clause, field, following):
-    if VERSION.search(clause):
-        # A second target starts afresh. Include a leading label or plan with
-        # that target, even when a colon separates it from the version.
-        if VERSION.search(field):
+    versioned = bool(VERSION.search(clause))
+    if not versioned and not PACKAGE_NAME.search(clause):
+        return False
+    new_version = VERSION.search(field)
+    if PACKAGE_NAME.search(field) or (versioned and new_version):
+        return True
+    # Include a leading label or plan with the next target, even across a colon.
+    if field.strip() and following and not new_version and VERSION.search(following[1]):
+        if re.search(PREPOSITION, field) or (following[0] == ":" and not STATE.search(field)):
             return True
-        if (following and VERSION.search(following[1])
-                and (following[0] == ":" or re.search(r"\b(?:for|of|before|to)\b", field))):
-            return True
-        return not STATE.search(field) and not scope_words(field) <= SUBJECTS
-    if STATE.search(clause):
-        # "Pending records" is a description. "Pending approval" can qualify
-        # the next field. Do not turn a second state into a standalone notice.
-        previous = SEPARATOR.split(clause)[-1]
-        return bool((VERSION.search(field) or STATE.search(field))
-                    and not scope_words(STATE.sub(" ", previous)) <= SUBJECTS)
-    return False
+    return versioned and not STATE.search(field) and not scope_words(field) <= SUBJECTS
 
 
-def local_notice(text):
-    """Start at the package or a state that directly introduces it."""
-    package = PACKAGE_NAME.search(text)
-    if not package:
-        return text
-    start = package.start()
-    for state in STATE.finditer(text, 0, start):
-        if scope_words(text[state.end():package.start()]) <= SUBJECTS:
-            start = state.start()
-            break
-    # Retain qualifiers such as "Approval for publication of" around the name.
-    prefix = SEPARATOR.sub(" ", text[:start])
-    for word in reversed(list(re.finditer(r"\S+", prefix))):
-        if not scope_words(word[0]) <= SUBJECTS:
-            break
-        start = word.start()
-    return text[start:]
-
-
-def notice_subject(before, versioned, badge):
+def notice_subject(before, versioned):
     """Consult the surrounding label only for an implicit subject."""
+    if package := PACKAGE_NAME.search(before):
+        # Drop preceding descriptions, retaining "approval for publication of ...".
+        start = package.start()
+        prefix = SEPARATOR.sub(" ", before[:start])
+        for word in reversed(list(re.finditer(r"\S+", prefix))):
+            if not scope_words(word[0]) <= SUBJECTS:
+                break
+            start = word.start()
+        before = before[start:]
+
     subject = set()
     fields = SEPARATOR.split(before)
     for index in range(len(fields) - 1, -1, -2):
         field = fields[index]
-        words = scope_words(field)
+        words = scope_words(STATE.sub(" ", field))
         if words <= SUBJECTS:
             subject.update(words)
             continue
-        # A versioned subject owns a trailing status. A label can also qualify
-        # an implicit plan ("Fixtures: planned for v1.2.3").
         if VERSION.search(field) or index == len(fields) - 1:
             return None
-        label = len(field.split()) == 1 or (badge and fields[index + 1] == ":")
+        # A colon introduces a labeled field. Build, fixture and qualified
+        # package names also own parenthetical plans, unlike a description.
+        label = (fields[index + 1] == ":" or words & {"build", "builds", "fixture", "fixtures"}
+                 or re.search(r"\b\w+\.\w+", field))
         if not subject and (label or not versioned):
             return None
         break
     return subject
 
 
-def draft_statement(text, version, section, *, badge=False):
-    """Interpret a rendered statement or a badge's visible fields as one unit."""
-    text = local_notice(text)
-    versions = VERSION.findall(text)
-    if versions and version not in versions:
+def draft_state(text, state, versioned, section, badge):
+    before = text[:state.start()]
+    target = VERSION.search(text, state.end())
+    after = text[state.end():target.start()] if target else text[state.end():]
+    words = scope_words(after)
+    if target and not words <= SUBJECTS:
         return False
-    state = STATE.search(text)
-    if state:
-        before = text[:state.start()]
-    elif section == "unreleased" and (listing := VERSION.search(text)):
-        # A bare listing can introduce arbitrary release details.
-        before = text[:listing.start()]
+    if PACKAGE_NAME.search(after) and not SEPARATOR.match(after.lstrip()) and words <= SUBJECTS:
+        # A state introducing an explicit package has its own subject.
+        subject = words
     else:
-        return False
-    target = state and VERSION.search(text, state.end())
-    after = scope_words(text[state.end():target.start()]) if target else set()
-    if not after <= SUBJECTS:
-        return False
-    subject = notice_subject(before, bool(versions), badge)
+        subject = notice_subject(before, versioned)
     if subject is None:
         return False
-    if state and state["required"] and "approval" not in subject:
+    if state["required"] and "approval" not in subject:
         return False
-    if state and not target and state["passive"]:
-        tail = text[state.end():].strip()
-        if tail.startswith(("for ", "before ", "to ")) and not scope_words(tail) <= SUBJECTS:
+    if not target and state["passive"]:
+        tail = after.strip()
+        if tail.startswith(("for ", "before ", "to ")) and not words <= SUBJECTS:
             return False
-    elif state and not target and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
+    elif not target and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
         # Keep the noun in "unreleased files" but stop at the next detail.
         boundary = SEPARATOR.search(text, state.end())
         tail = text[state.end():boundary.start() if boundary else None].strip()
         plan = state["adjective"] == "planned" and subject and tail.startswith("for ")
         if not plan and not scope_words(tail) <= SUBJECTS:
             return False
-    if section == "unreleased":
-        # The section already supplies the draft state, even for a bare listing.
-        return version in versions
     # Unqualified availability in a README can describe an input or a stream.
-    return bool(subject or versions or badge or section == "dated"
+    return bool(subject or versioned or badge or section == "dated"
                 or not state["availability"] or re.search(NUGET, text))
+
+
+def draft_statement(text, version, section, *, badge=False, label=""):
+    """Check listings independently of draft wording. Any applicable state fails."""
+    # A format version in descriptive prose does not select the version of
+    # a later, explicitly named package in the same field.
+    package = PACKAGE_NAME.search(text)
+    listing = VERSION.search(text, package.end() if package else 0)
+    # A bare status or version-only plan inherits the effective badge label.
+    # A named package or explicit publication notice supplies its own subject.
+    if label and not package and not (listing and scope_words(STATE.sub(" ", text)) & SUBJECTS):
+        if not scope_words(label) <= SUBJECTS:
+            return False
+        listing = listing or VERSION.search(label)
+    if listing:
+        if listing[1] != version or notice_subject(listing.string[:listing.start()], True) is None:
+            return False
+    if section == "unreleased":
+        return listing is not None
+    return any(draft_state(text, state, bool(listing), section, badge) for state in STATE.finditer(text))
 
 
 # Static paths encode [label-]message-color. Doubled dashes stay inside a field.
@@ -172,11 +192,11 @@ def shield_field(value):
     return re.sub(r"--|__|_", lambda m: escapes[m[0]], value or "")
 
 
-def shield_text(url):
+def shield_fields(url):
     """Return the effective label and message as displayed by a static badge."""
     src = urlsplit(url)
     if src.hostname != "img.shields.io":
-        return ""
+        return "", ""
 
     query = parse_qs(src.query, keep_blank_values=True)
     path = unquote(src.path)
@@ -190,28 +210,35 @@ def shield_text(url):
         else:
             badge = SHIELD_PATH.fullmatch(src.path)
             if not badge:
-                return ""
+                return "", ""
             fields = (unquote(value or "") for value in badge.groups())
         label, message = map(shield_field, fields)
     # A query label replaces the path label, including when explicitly empty.
     label = query.get("label", [label])[0]
-    return f"{label}: {message}" if label else message
+    return label, message
 
 
-def image_text(image):
-    yield image.get("alt") or ""
-    yield image.get("title") or ""
-    yield shield_text(image.get("src") or "")
-    for url in srcset_urls(image.get("srcset") or ""):
-        yield shield_text(url)
+def normalized(value):
+    text = FRAMEWORK.sub(" ", (value or "").casefold())
+    return " ".join(text.split())
 
 
 def statements(prose):
     for image in prose.images:
-        for value in image_text(image):
-            yield " ".join(value.split()), True
+        for attr in ("alt", "title"):
+            yield normalized(image.get(attr)), True, ""
+        for url in (image.get("src") or "", *srcset_urls(image.get("srcset") or "")):
+            label, message = map(normalized, shield_fields(url))
+            if STATE.search(label):
+                if PACKAGE_NAME.search(label) or VERSION.search(label):
+                    # A complete notice in either field stands on its own.
+                    yield label, True, ""
+                elif not scope_words(STATE.sub(" ", label)) and not STATE.search(message):
+                    # Reversed fields, e.g. Planned for | v0.1.0.
+                    label, message = message, label
+            yield message, True, label
     for paragraph in prose.paragraphs:
-        yield paragraph, False
+        yield normalized(paragraph), False, ""
 
 
 def check_release_markers(prose, source, version, section="readme"):
@@ -222,9 +249,9 @@ def check_release_markers(prose, source, version, section="readme"):
         if re.search(r"\binstallation\s*\(\s*coming soon\s*\)", text):
             raise ValueError(f"{source} still contains the coming-soon heading.")
 
-    for value, badge in statements(prose):
-        for line in clauses(value.casefold()):
-            if not draft_statement(line, version, section, badge=badge):
+    for value, badge, label in statements(prose):
+        for line in clauses(value):
+            if not draft_statement(line, version, section, badge=badge, label=label):
                 continue
             if section == "unreleased":
                 raise ValueError("The tagged version is still listed under Unreleased.")
