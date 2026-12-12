@@ -14,6 +14,7 @@ NOTICE = (
 INITIAL_VERSION = "0.1.0"
 # Read a whole version, including any extra components or suffix, before comparing.
 VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+){2,}(?:[-+]\w+(?:[.-]\w+)*)?)(?!\w|\.\d)", re.I)
+PACKAGE_NAME = re.compile(r"(?<![\w.-])(?:keelmatrix\.)?savtozsav(?![\w-]|\.\w)")
 SUBJECTS = {
     "nuget", "nuget.org", "package", "project", "savtozsav", "keelmatrix.savtozsav",
     "conversion", "release", "publication", "version", "tag", "approval", "state", "status", "date",
@@ -44,66 +45,109 @@ def scope_words(text):
     return set(re.split(r"[\s\[\]_-]+", words)) - QUALIFIERS - {""}
 
 
-def starts_notice(clause, separator, field):
-    """A trailing status inherits the previous target. A new target starts its own clause."""
-    version = VERSION.search(field)
-    if VERSION.search(clause):
-        return bool(version)
-
-    # A label, a package ID or a leading state still qualifies the next field.
-    # A description can introduce a local plan ("Converts files (planned for v1.2.3)").
-    state = STATE.search(field)
-    if not version and not (state and scope_words(field[:state.start()])):
-        return False
-    return (separator != ":" and len(clause.split()) > 1 and "." not in clause
-            and not STATE.search(clause) and not scope_words(clause) <= SUBJECTS)
-
-
 def clauses(text):
+    """Keep a trailing status with its target, but separate successive notices."""
     for sentence in SENTENCE.split(text):
         fields = SEPARATOR.split(sentence)
         clause = fields[0]
-        for separator, field in zip(fields[1::2], fields[2::2]):
-            if starts_notice(clause, separator, field):
+        for index in range(2, len(fields), 2):
+            field = fields[index]
+            following = fields[index + 1:index + 3]
+            if starts_notice(clause, field, following):
                 yield clause.strip()
                 clause = field
             else:
-                clause += separator + field
+                clause += fields[index - 1] + field
         yield clause.strip()
+
+
+def starts_notice(clause, field, following):
+    if VERSION.search(clause):
+        # A second target starts afresh. Include a leading label or plan with
+        # that target, even when a colon separates it from the version.
+        if VERSION.search(field):
+            return True
+        if (following and VERSION.search(following[1])
+                and (following[0] == ":" or re.search(r"\b(?:for|of|before|to)\b", field))):
+            return True
+        return not STATE.search(field) and not scope_words(field) <= SUBJECTS
+    if STATE.search(clause):
+        # "Pending records" is a description. "Pending approval" can qualify
+        # the next field. Do not turn a second state into a standalone notice.
+        previous = SEPARATOR.split(clause)[-1]
+        return bool((VERSION.search(field) or STATE.search(field))
+                    and not scope_words(STATE.sub(" ", previous)) <= SUBJECTS)
+    return False
+
+
+def local_notice(text):
+    """Start at the package or a state that directly introduces it."""
+    package = PACKAGE_NAME.search(text)
+    if not package:
+        return text
+    start = package.start()
+    for state in STATE.finditer(text, 0, start):
+        if scope_words(text[state.end():package.start()]) <= SUBJECTS:
+            start = state.start()
+            break
+    # Retain qualifiers such as "Approval for publication of" around the name.
+    prefix = SEPARATOR.sub(" ", text[:start])
+    for word in reversed(list(re.finditer(r"\S+", prefix))):
+        if not scope_words(word[0]) <= SUBJECTS:
+            break
+        start = word.start()
+    return text[start:]
+
+
+def notice_subject(before, versioned, badge):
+    """Consult the surrounding label only for an implicit subject."""
+    subject = set()
+    fields = SEPARATOR.split(before)
+    for index in range(len(fields) - 1, -1, -2):
+        field = fields[index]
+        words = scope_words(field)
+        if words <= SUBJECTS:
+            subject.update(words)
+            continue
+        # A versioned subject owns a trailing status. A label can also qualify
+        # an implicit plan ("Fixtures: planned for v1.2.3").
+        if VERSION.search(field) or index == len(fields) - 1:
+            return None
+        label = len(field.split()) == 1 or (badge and fields[index + 1] == ":")
+        if not subject and (label or not versioned):
+            return None
+        break
+    return subject
 
 
 def draft_statement(text, version, section, *, badge=False):
     """Interpret a rendered statement or a badge's visible fields as one unit."""
+    text = local_notice(text)
     versions = VERSION.findall(text)
     if versions and version not in versions:
         return False
     state = STATE.search(text)
     if state:
         before = text[:state.start()]
-    elif section == "unreleased" and versions:
+    elif section == "unreleased" and (listing := VERSION.search(text)):
         # A bare listing can introduce arbitrary release details.
-        before = text[:VERSION.search(text).start()]
+        before = text[:listing.start()]
     else:
         return False
-    subject = scope_words(before)
-    if not subject <= SUBJECTS:
-        # An unrelated label scopes a bare state, but cannot hide a message
-        # that names the release itself.
-        label, _, message = before.partition(":")
-        subject = scope_words(message)
-        if VERSION.search(label) or not subject or not subject <= SUBJECTS:
-            return False
+    target = state and VERSION.search(text, state.end())
+    after = scope_words(text[state.end():target.start()]) if target else set()
+    if not after <= SUBJECTS:
+        return False
+    subject = notice_subject(before, bool(versions), badge)
+    if subject is None:
+        return False
     if state and state["required"] and "approval" not in subject:
         return False
-    if state and (target := VERSION.search(text, state.end())):
-        # A trailing version can name its own product ("Approval required for X").
-        if not scope_words(text[state.end():target.start()]) <= SUBJECTS:
-            return False
-    elif state and state["passive"]:
+    if state and not target and state["passive"]:
         tail = text[state.end():].strip()
         if tail.startswith(("for ", "before ", "to ")) and not scope_words(tail) <= SUBJECTS:
             return False
-    elif state and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
+    elif state and not target and state["adjective"] and not re.search(r"\bis(?: still| currently)* $", before):
         # Keep the noun in "unreleased files" but stop at the next detail.
         boundary = SEPARATOR.search(text, state.end())
         tail = text[state.end():boundary.start() if boundary else None].strip()

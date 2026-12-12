@@ -221,10 +221,19 @@ class ReleaseReadmeTests(unittest.TestCase):
 
     def check_notice(self, marker, draft, listed):
         pending = self.changelog.replace("[Unreleased]", "[Unreleased]\n\n- " + marker)
+
+        def check_archive():
+            with tempfile.TemporaryDirectory() as folder, ZipFile(io.BytesIO(), "w") as archive:
+                source = Path(folder) / "README.md"
+                source.write_text(self.finalized + marker, encoding="utf-8")
+                archive.writestr("README.md", source.read_bytes())
+                check_package_readme(archive, source, release=True)
+
         for check, reject in (
             (lambda: check_release_readme(self.finalized + marker, "Root README", "0.1.0"), draft),
             (lambda: validate("0.1.0", "v0.1.0", self.changelog + marker), draft),
             (lambda: validate("0.1.0", "v0.1.0", pending), listed),
+            (check_archive, draft),
         ):
             if reject:
                 with self.assertRaisesRegex(ValueError, "draft release|unreleased badge|listed under Unreleased"):
@@ -292,6 +301,62 @@ class ReleaseReadmeTests(unittest.TestCase):
                        "The survey data is private (approval required)."):
             with self.subTest(marker=marker):
                 self.check_notice(marker, False, False)
+
+    def test_explicit_notice_owns_its_target(self):
+        for target, applies in (("KeelMatrix.SavToZsav v0.1.0", True), ("KeelMatrix.SavToZsav v0.1.1", False),
+                                ("Other.Tool v0.1.0", False), ("SavToZsav 0.1.0", True),
+                                ("KeelMatrix.SavToZsav v0.1.0-rc.1", False), ("Other.SavToZsav 0.1.0", False)):
+            for description in ("Converts sav files", "Converts .sav files", "Preserves dictionary bytes",
+                                "Reads `.sav`", "Pending records", "Uses format 0.1.0", "Build pending"):
+                for form in ("{} (planned for {}).", "{}: planned for {}.", "{}, publication of {} is awaiting approval.",
+                             "{} &mdash; publication of {} still requires approval.", "{} (release date for {}: TBD).",
+                             "{} ({} — Unreleased).", "{} &#58; **planned** for\n<em>{}</em>.",
+                             "{} (planned for release: {}).", "{} — {} is not available on NuGet yet.",
+                             "{} (planned for release &ndash; {}).", "{} with {} — Unreleased.",
+                             "{} (approval for publication of {} is required)."):
+                    marker = form.format(description, target)
+                    with self.subTest(marker=marker):
+                        self.check_notice(marker, applies, applies)
+
+    def test_adjacent_targets_keep_their_own_status(self):
+        for marker in ("SAV conversion (planned for release: v0.1.0).",
+                       "Release v0.1.1 approved, planned for release: KeelMatrix.SavToZsav v0.1.0.",
+                       "Other.Tool v0.1.0 is pending, KeelMatrix.SavToZsav v0.1.0 — Unreleased.",
+                       "Draft files (KeelMatrix.SavToZsav v0.1.0 — approval required)."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, True, True)
+        for marker in ("Release v0.1.1 — Unreleased (pending approval).",
+                       "Other.Tool v0.1.0 — Unreleased (pending approval).",
+                       "Other.Tool v0.1.0 is pending, Fixtures: Unreleased.",
+                       "Release v0.1.1 approved, Other.Tool (planned for 0.1.0)."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, False, False)
+        for marker in ("Release v0.1.0 approved, planned for release: KeelMatrix.SavToZsav v0.1.1.",
+                       "Release v0.1.0 approved, Other.Tool (planned for 0.1.0).",
+                       "KeelMatrix.SavToZsav v0.1.0 is approved, Fixtures: Unreleased."):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, False, True)
+
+    def test_image_message_can_supply_its_own_target(self):
+        for target, applies in (("KeelMatrix.SavToZsav v0.1.0", True), ("KeelMatrix.SavToZsav v0.1.1", False),
+                                ("Other.Tool v0.1.0", False), ("KeelMatrix.SavToZsav v0.1.0.1", False)):
+            query = target.replace(" ", "+")
+            path = target.replace(" ", "_")
+            for marker in (
+                f"![Converts .sav files ({target} — Unreleased).](info.svg)",
+                f'![Build](info.svg "Converts .sav files: {target} is not available on NuGet yet.")',
+                f'<img src="info.svg" title="Converts .sav files &mdash; planned for {target}">',
+                f"![](https://img.shields.io/static/v1?label=Build&message=Planned+for+{query}&color=yellow)",
+                f"![](https://img.shields.io/badge/Build-Approval_required_for_{path}-yellow)",
+                f"![](https://img.shields.io/badge/Release-Planned_for_{path}-yellow?label=Build)",
+                f"![](https://img.shields.io/static/v1?%6Cabel=Fixtures&message={query}+%E2%80%94+Unreleased)",
+            ):
+                with self.subTest(marker=marker):
+                    self.check_notice(marker, applies, applies)
+        for marker in ("Converts .sav files (planned for KeelMatrix.SavToZsav).",
+                       "![](https://img.shields.io/badge/Build-Approval_required_for_SavToZsav-yellow)"):
+            with self.subTest(marker=marker):
+                self.check_notice(marker, True, False)
 
     def test_image_release_clauses(self):
         for subject, applies in (("v0.1.0", True), ("v0.1.1", False), ("Other.Tool 0.1.0", False)):
