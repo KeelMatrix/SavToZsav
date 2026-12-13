@@ -1,16 +1,8 @@
 # KeelMatrix.SavToZsav
 
-![Status: Unreleased](https://img.shields.io/badge/Status-Unreleased-yellow)
-
 Convert supported existing SPSS SAV files to ZSAV while preserving their dictionary and bytecode payload bytes. Use it to compress a completed survey export for delivery to a recipient who can open ZSAV. You can supply an existing file from Curiosity.SPSS or ReadStat without reconstructing variables or rows.
 
-> [!IMPORTANT]
-> This project is currently under active development and has not yet
-> been released. The NuGet package is not available at this time.
-> Installation instructions are provided in anticipation of the first
-> public release.
-
-## Installation (Coming Soon)
+## Install
 
 ```shell
 dotnet add package KeelMatrix.SavToZsav --version 0.1.0
