@@ -141,6 +141,12 @@ class ReleaseReadmeTests(unittest.TestCase):
         ("draft release", "Release 0.1.0 is planned."),
         ("draft release", "Planned release: v0.1.0."),
         ("draft release", "Preserves labels (Planned release:\nKeelMatrix.SavToZsav v0.1.0)."),
+        ("draft release", "**KeelMatrix.SavToZsav v0.1.0** &mdash; <em>Unreleased</em><br>"
+         "Preserves labels (Planned release:\nKeelMatrix.SavToZsav v0.1.1)."),
+        (None, "Other.Tool v0.1.1 — Unreleased<br>Fixtures: planned for v0.1.0."),
+        ("draft release", "Preserves dictionary bytes<br>Publication is awaiting approval."),
+        (None, "Other.Tool: release date TBD"),
+        (None, "Other.Tool: publication pending"),
         (None, "KeelMatrix.SavToZsav v0.1.0 — Approved<br>Planned release:\nKeelMatrix.SavToZsav v0.1.1."),
         ("draft release", "Planned for v0.1.0: conversion of supported SAV files."),
         ("draft release", "Release v0.1.0 is currently planned for next month."),
@@ -385,6 +391,63 @@ class ReleaseReadmeTests(unittest.TestCase):
                         ("Other.Tool v0.1.1 — Approved", False, False))
         self.check_pair(("Planned release: Other.Tool v0.1.0", False, False),
                         ("Approved: KeelMatrix.SavToZsav v0.1.1", False, False))
+
+    def test_complete_notices_beside_descriptions_and_fixture_plans(self):
+        # The two decisions are independent. An approval can still list the
+        # current version, and an unversioned draft does not list a version.
+        notices = []
+        for name, applies, listed in (
+            ("KeelMatrix.SavToZsav v0.1.0", True, True),
+            ("KeelMatrix.SavToZsav", True, False),
+            ("KeelMatrix.SavToZsav v0.1.1", False, False),
+            ("Other.Tool v0.1.1", False, False),
+        ):
+            for state in ("Unreleased", "Draft", "Pending", "Pending approval", "Approved"):
+                notices.append((f"{name} — {state}", applies and state != "Approved", listed))
+        neighbors = [
+            ("Preserves labels (Planned release:\nKeelMatrix.SavToZsav v0.1.1).", False, False),
+            ("Converts .sav files (planned for Other.Tool v0.1.0).", False, False),
+            ("Fixtures: planned for v0.1.0.", False, False),
+            ("Fixtures: planned for v0.1.1.", False, False),
+            ("Planned release: Other.Tool v0.1.0", False, False),
+            ("Preserves labels (Planned release:\nKeelMatrix.SavToZsav v0.1.0).", True, True),
+        ]
+        for case in notices + neighbors:
+            with self.subTest(single=case[0]):
+                self.check_notice(*case)
+        for first, second in product(notices, neighbors):
+            for left, right in ((first, second), (second, first)):
+                for boundary in ("\n", "  \n", "<br>", "\n\n", ", ", ": ", " &mdash; "):
+                    text = left[0] + boundary + right[0]
+                    with self.subTest(pair=text):
+                        self.check_notice(text, left[1] or right[1], left[2] or right[2])
+
+    def test_release_fields_keep_their_owner(self):
+        for owner, draft, listed in (
+            ("Other.Tool", False, False), ("Other.Tool v0.1.0", False, False),
+            ("SavToZsav", True, False), ("SavToZsav v0.1.0", True, True),
+            ("SavToZsav v0.1.1", False, False), ("Fixtures", False, False),
+        ):
+            for field in ("release date TBD", "publication pending", "publication is awaiting approval"):
+                for join in (": ", ":<br>", " — ", "\n", "  \n"):
+                    text = owner + join + field
+                    with self.subTest(text=text):
+                        self.check_notice(text, draft, listed)
+
+    def test_publication_after_a_description(self):
+        description = ("Preserves dictionary bytes", False, False)
+        publication = ("Publication is awaiting approval", True, False)
+        self.check_pair(description, publication)
+        self.check_notice(description[0] + ". " + publication[0] + ".", True, False)
+
+    def test_adjective_with_and_without_a_release_subject(self):
+        for wrap in ("\n", "  \n", "<br>"):
+            with self.subTest(wrap=wrap):
+                self.check_notice("Unreleased" + wrap + "files remain private.", False, False)
+                self.check_notice("Other.Tool — Unreleased" + wrap + "Fixtures: planned for v0.1.0.", False, False)
+                self.check_notice("KeelMatrix.SavToZsav v0.1.0 — Unreleased" + wrap +
+                                  "Preserves labels (Planned release:" + wrap +
+                                  "KeelMatrix.SavToZsav v0.1.0-rc.1).", True, True)
 
     def test_independent_draft_and_listing_decisions(self):
         # Expected outcomes are properties of each notice in isolation.

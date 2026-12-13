@@ -13,7 +13,8 @@ NOTICE = (
 
 NOTICE_HELP = (
     "Each notice keeps its own subject and optional whole version, whether the status comes first or last. "
-    "A line break can wrap a notice. A neighboring approval or version cannot clear an unversioned draft. "
+    "A line break can wrap a notice. Once the subject and status are complete, a description or fixture "
+    "label on the next line stands apart. A neighboring approval or version cannot clear an unversioned draft. "
     "Badge labels supply a subject only when the message leaves it implicit."
 )
 
@@ -52,7 +53,7 @@ SENTENCE = re.compile(r"(?<=[.!?;])\s+|\s+(?:but|and)\s+")
 # Parenthesized frameworks qualify the target on either side of its version.
 FRAMEWORK = re.compile(r"\(\s*(?:\.net\s+|net(?:standard|coreapp)?)\d+(?:\.\d+)*(?:-[\w.]+)?\s*\)")
 # A hyphen inside a version belongs to its suffix. Other dashes separate fields.
-SEPARATOR = re.compile(r"([:,()\u2010-\u2015\u2212]|(?<!\w)-|-(?!\w))")
+SEPARATOR = re.compile(r"([:,()\n\u2010-\u2015\u2212]|(?<!\w)-|-(?!\w))")
 
 # Both our package and other products can own a status. Match one name
 # and its optional whole version, or a version with no product name.
@@ -128,16 +129,22 @@ def trailing_end(text, state):
 
 def notices(original):
     """Consume a complete status with its own subject, versioned or not."""
+    # Match grammatical continuations across wraps (e.g. "Planned release:"
+    # and its target). Keep the same offsets in the rendered lines so that
+    # optional prose cannot extend a completed notice across a break.
     text = original.replace("\n", " ")
     start = 0
     while state := NOTICE_STATE.search(text, start):
         end = trailing_end(text, state)
-        before = text[start:state.start()]
+        before = original[start:state.start()]
+        # With a subject on the left, a trailing adjective completes the
+        # notice at the break. A leading adjective can still wrap to its noun.
+        modifiers = original if before.strip() else text
         if stop := forward_end(text, before, state, end, original):
             end = stop
         elif state["passive"] and (obj := APPROVAL_OBJECT.match(text, end)):
             end = obj.end()
-        elif state["adjective"] and (noun := NOUN.match(text, end)):
+        elif state["adjective"] and (noun := NOUN.match(modifiers, end)):
             # Preserve "unreleased files" without taking the next subject.
             word = noun.start(1)
             if (noun[1] not in SUBJECTS | QUALIFIERS and not PRODUCT.match(text, word)
@@ -147,9 +154,9 @@ def notices(original):
         # A parenthetical status can qualify the same target.
         if detail := DETAIL.match(text, end):
             end = detail.end()
-        yield text[start:end].strip()
+        yield (before + text[state.start():end]).strip()
         start = end
-    yield text[start:].strip()
+    yield original[start:].strip()
 
 
 def clauses(text):
@@ -189,11 +196,10 @@ def notice_subject(before, versioned):
             continue
         if VERSION.search(field) or index == len(fields) - 1:
             return None
-        # A colon introduces a labeled field. Build, fixture and qualified
-        # package names also own parenthetical plans, unlike a description.
-        label = (fields[index + 1] == ":" or words & {"build", "builds", "fixture", "fixtures"}
-                 or QUALIFIED_NAME.search(field))
-        if not subject and (label or not versioned):
+        # Release fields ("publication", "release date") can start a new
+        # notice after a description. They never replace an explicit owner.
+        owner = words & {"build", "builds", "fixture", "fixtures"} or QUALIFIED_NAME.search(field)
+        if owner or (not subject and (fields[index + 1] == ":" or not versioned)):
             return None
         break
     return subject

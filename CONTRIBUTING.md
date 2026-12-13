@@ -44,6 +44,8 @@ KeelMatrix.SavToZsav v0.1.1
 
 Each notice keeps its own subject and status. “KeelMatrix.SavToZsav is not yet publicly released” blocks the release even alongside “Other.Tool v0.1.1 — Approved”. In either order, “Planned release: Other.Tool v0.1.0” and “Approved: KeelMatrix.SavToZsav v0.1.1” can both stay. Neither describes a draft of this package. Build results are checked separately.
 
+Once a status completes a notice, a description or fixture label on the next line starts separately. For example, “SavToZsav — Unreleased” still blocks the release when the next line describes a capability. “Unreleased files” describes the files. A release date or publication status keeps its named owner, so “Other.Tool: publication pending” can stay. A separate “Publication is awaiting approval” after a capability description blocks the release.
+
 Keep listings for the target version out of `[Unreleased]`, even if they say the release was approved. This includes badges and plans such as “Preserves labels (planned for v0.1.0)”. Plans for 0.1.1 can stay there. A notice without a version does not list 0.1.0.
 
 The checks read image alt text, titles and static Shields badges. A query label replaces the path label, even when blank. An `Unreleased` message fails with no label, a blank label or a release label such as `Public release status`, `NuGet publication` or `Release v0.1.0`.
